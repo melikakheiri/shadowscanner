@@ -269,7 +269,7 @@ Orchestrator ── discovery → analysis → vuln_testing
 | ۲ | روبریك شدت + PoC خودکار | ✅ همین پچ |
 | ۳ | تریاژ و اینباکس یافته‌ها (API + جدول) | ✅ همین پچ |
 | ۴ | اسکن سورس‌کد قاعده‌ای (inventory → rules → validate → dedupe) | ✅ همین پچ |
-| ۵ | داشبورد وب (Next.js/React) روی همین API | ⏳ |
+| ۵ | داشبورد وب استاتیک (بدون Node/build، سرو شده توسط FastAPI) | ✅ همین پچ |
 | ۶ | دستیار قاعده‌ای (بدون API) | ⏳ |
 | ۷ | CLI (`shadowscan scan`) + اتصال اختیاری Ollama | ⏳ |
 
@@ -351,3 +351,108 @@ python tests/test_source_scan.py
 python -m unittest discover -s tests -p "test_source_scan.py" -v
 ```
 خروجی مورد انتظار: `58/58 تست موفق` (در کنار `53/53` فازهای قبل).
+
+
+---
+
+# فاز ۵ — داشبورد وب (بدون Node، بدون build)
+
+داشبورد به‌صورت فایل‌های استاتیک در `backend/static/dashboard/` است و خودِ FastAPI
+آن را سرو می‌کند. نه Node لازم است، نه مرحله build، نه هیچ وابستگی جدید در
+`requirements.txt`.
+
+## فایل‌های جدید
+
+```
+backend/
+├── static/dashboard/
+│   ├── index.html      ← اسکلت صفحه (RTL، فارسی)
+│   ├── styles.css      ← تم تیره و ریسپانسیو
+│   └── app.js          ← منطق داشبورد (vanilla JS، بدون کتابخانه)
+├── tests/test_dashboard.py   ← ۳۶ تست آفلاین
+└── api/routes/findings.py    ← اصلاح باگ lazy-load در GET /api/findings/{id}
+```
+
+ویرایش `main.py`:
+
+```python
+DASHBOARD_DIR = Path(__file__).parent / "static" / "dashboard"
+
+if DASHBOARD_DIR.is_dir():
+    app.mount("/dashboard", StaticFiles(directory=str(DASHBOARD_DIR), html=True), name="dashboard")
+
+    @app.get("/", include_in_schema=False)
+    async def dashboard_redirect():
+        return RedirectResponse(url="/dashboard/")
+```
+
+## آدرس
+
+```
+http://localhost:8000/dashboard/     ← داشبورد
+http://localhost:8000/               ← ریدایرکت به داشبورد
+http://localhost:8000/docs           ← Swagger API
+```
+
+## صفحات
+
+| صفحه | چه می‌کند | endpointها |
+|---|---|---|
+| نمای کلی | کارت‌های آماری، نمودار میله‌ای توزیع شدت، اسکن‌های اخیر | `/api/triage/`, `/api/scans/`, `/api/source-scans/`, `/api/targets/` |
+| یافته‌ها | اینباکس با فیلتر شدت/وضعیت/اعتبارسنجی/اسکن، کپی برای ایجنت | `/api/triage/`, `/api/findings/{id}`, `PATCH /api/triage/{id}` |
+| اسکن‌های وب | فرم شروع اسکن (هدف، پروفایل، تأیید مجوز)، تاریخچه، لغو، پرش به یافته‌ها | `POST /api/scans/start`, `DELETE /api/scans/{id}` |
+| اسکن سورس‌کد | فرم شروع با مسیر و سقف فایل، خلاصه قواعد، جزئیات اسکن + یافته‌ها | `POST /api/source-scans/start`, `GET /api/source-scans/{id}`, `/rules` |
+| هدف‌ها | ساخت/حذف هدف با دامنه و مسیرهای مجاز (`ScopeGuard`) | `GET/POST/DELETE /api/targets/` |
+
+پنجره جزئیات یافته: شدت/CWE/دسته/اطمینان، توضیح، Impact، راه اصلاح، شواهد
+(`code` / `response` / `poc` / …) و کنترل‌های تری‌اژ (وضعیت، اعتبارسنجی، یادداشت).
+
+## ویژگی‌های پیاده‌سازی
+
+- **بدون CDN**: هیچ فونت/اسکریپت بیرونی لود نمی‌شود؛ کاملاً آفلاین کار می‌کند.
+- **بدون `onclick` درون‌خطی**: همه تعامل‌ها با delegation روی `data-action`.
+- **XSS-safe**: هر ورودی از API با `esc()` کدگذاری می‌شود (یافته‌ها/شواهد
+  مهاجم‌محورند و نباید HTML ما را بشکنند).
+- **Safeguard در UI**: بدون تیک «تأیید مجوز» و نام تأییدکننده، دکمه شروع اسکن
+  درخواست نمی‌فرستد؛ هشدار قرمز روی فرم‌ها تکرار شده است.
+- **polling سبک** (۵ ثانیه) فقط برای فهرست اسکن‌ها/نمای کلی، بدون دست‌زدن به
+  مقادیر فرم‌ها.
+- **هیچ کلید/سکرتی** در داشبورد نیست؛ همه‌چیز از همان API محلی خوانده می‌شود.
+
+## اصلاح باگ قبلی (ضروری برای داشبورد)
+
+`GET /api/findings/{id}` در حالت async خطای `MissingGreenlet` می‌داد، چون
+`FindingDetailResponse.model_validate(finding)` رابطه‌ی `evidences` را lazy-load
+می‌کرد. اصلاح در `api/routes/findings.py`: فیلدهای پایه با
+`FindingResponse.model_validate(...).model_dump()` خوانده می‌شوند و `evidences`
+از همان کوئری `select(Evidence)` پر می‌شود.
+
+## تست‌ها
+
+```bash
+cd backend
+python tests/test_dashboard.py                 # ۳۶/۳۶
+python tests/test_source_scan.py               # ۵۸/۵۸
+python tests/test_engine.py                    # ۵۳/۵۳
+python -m unittest discover -s tests -p "test_*.py"
+```
+
+تست‌های داشبورد بررسی می‌کنند: وجود دارایی‌ها، نبود منبع بیرونی، پوشش همه
+`data-action`‌ها توسط handlerها، وجود همه شناسه‌های `$('#…')` در HTML/قالب‌ها،
+پوشش endpointهای API، وجود `esc()`، نبود `onclick`، mount شدن در `main.py` و
+کلاس‌های رنگی شدت‌ها.
+
+## تست سرتاسری دستی (که انجام شد)
+
+با `TestClient` و یک دیتابیس واقعی PostgreSQL:
+
+1. `POST /api/source-scans/start` روی یک پروژه نمونه → `status=completed`
+2. ۵ یافته (`critical: 3، high: 1، medium: 1`) با CWE و محل درست
+3. `GET /api/triage/` → همه در اینباکس، `open: 5`
+4. `GET /api/findings/{id}` → شواهد `code` + `poc`
+5. `PATCH /api/triage/{id}` با `resolved/validated` → `200`
+6. `GET /dashboard/` → `200`، `GET /` → `307 → /dashboard/`
+
+> اگر بک‌اند را داخل Docker اجرا می‌کنید، مسیر اسکن سورس باید داخل کانتینر
+> قابل دسترسی باشد (یک volume مانت کنید) وگرنه از `path` محلی استفاده کنید که
+> در همان محیط دیده می‌شود.

@@ -90,7 +90,12 @@ async def get_finding(
     )
     evidences = result.scalars().all()
 
-    response = FindingDetailResponse.model_validate(finding)
+    # [SHADOWSCAN-PATCH] model_validate روی finding، رابطه‌ی evidences را lazy-load
+    # می‌کرد و در حالت async خطای MissingGreenlet می‌داد. اینجا فیلدهای پایه از
+    # FindingResponse خوانده می‌شوند و evidences از همان کوئری بالا پر می‌شود.
+    response = FindingDetailResponse(
+        **FindingResponse.model_validate(finding).model_dump()
+    )
     response.evidences = [
         EvidenceResponse.model_validate(ev) for ev in evidences
     ]

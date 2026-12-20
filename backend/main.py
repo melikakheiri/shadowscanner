@@ -1,8 +1,11 @@
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 from config import get_settings
 from models.database import close_db, init_db
@@ -55,6 +58,24 @@ app.include_router(findings_router, prefix="/api/findings", tags=["Findings"])
 app.include_router(triage_router, prefix="/api/triage", tags=["Triage"])
 # [SHADOWSCAN-PATCH] اسکن سورس‌کد (قاعده‌ای، بدون API)
 app.include_router(source_scans_router, prefix="/api/source-scans", tags=["Source Scans"])
+
+
+# ── داشبورد وب (فاز ۵) ─────────────────────
+# فایل‌های استاتیک در backend/static/dashboard هستند.
+# بدون Node، بدون build و بدون وابستگی جدید سرو می‌شوند.
+DASHBOARD_DIR = Path(__file__).parent / "static" / "dashboard"
+
+if DASHBOARD_DIR.is_dir():
+    app.mount(
+        "/dashboard",
+        StaticFiles(directory=str(DASHBOARD_DIR), html=True),
+        name="dashboard",
+    )
+
+    @app.get("/", include_in_schema=False)
+    async def dashboard_redirect():
+        """آدرس ریشه را به داشبورد هدایت می‌کند."""
+        return RedirectResponse(url="/dashboard/")
 
 
 # ── Health ──────────────────────────────────

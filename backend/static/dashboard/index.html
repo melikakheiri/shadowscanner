@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ShadowScanner — داشبورد</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="logo">S</div>
+        <div>
+          <div class="brand-name">ShadowScanner</div>
+          <div class="brand-sub">Local Security Scanner</div>
+        </div>
+      </div>
+
+      <p class="brand-note">
+        اسکن وب و سورس‌کد، کاملاً محلی و قاعده‌ای — بدون هیچ API یا مدل زبانی.
+      </p>
+
+      <nav class="nav" id="nav">
+        <a class="nav-item" href="#/overview" data-view="overview">نمای کلی</a>
+        <a class="nav-item" href="#/findings" data-view="findings">
+          یافته‌ها <span class="nav-badge" id="nav-findings-count">۰</span>
+        </a>
+        <a class="nav-item" href="#/scans" data-view="scans">اسکن‌های وب</a>
+        <a class="nav-item" href="#/source" data-view="source">اسکن سورس‌کد</a>
+        <a class="nav-item" href="#/targets" data-view="targets">هدف‌ها</a>
+        <a class="nav-item nav-link" href="/docs" target="_blank" rel="noreferrer">مستندات API ↗</a>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="mono">127.0.0.1:8000</div>
+        <div>ShadowScanner · فاز ۵</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <h1 id="page-title">نمای کلی</h1>
+        <div class="topbar-actions">
+          <span class="hint" id="last-refresh"></span>
+          <button type="button" class="btn btn-ghost" data-action="refresh">به‌روزرسانی</button>
+        </div>
+      </header>
+
+      <div id="flash" class="flash" hidden></div>
+      <div id="view" class="view"></div>
+    </main>
+  </div>
+
+  <div id="modal" class="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-head">
+        <h2 id="modal-title">جزئیات یافته</h2>
+        <button type="button" class="btn btn-ghost" data-action="close-modal" aria-label="بستن">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
