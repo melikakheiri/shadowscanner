@@ -164,10 +164,15 @@ class ScanStart(BaseModel):
 
 ```bash
 cd backend
-python3 tests/test_engine.py      # ۵۳ تست آفلاین — بدون شبکه، دیتابیس یا API
+python tests/test_engine.py                              # ۵۳ تست آفلاین — بدون شبکه، دیتابیس یا API
+python -m unittest discover -s tests -p "test_engine.py" -v   # همان تست‌ها از طریق unittest
 ```
 
 خروجی مورد انتظار: `53/53 تست موفق`.
+
+> روی ویندوز ممکن است دستور `python3` وجود نداشته باشد؛ از `python` یا `py -3` استفاده کنید.
+> این تست‌ها فقط از کتابخانه استاندارد پایتون استفاده می‌کنند؛ **نیازی به `pip install -r requirements.txt`
+> یا دیتابیس نیست** (حتی با `python -I -S` هم اجرا می‌شوند).
 
 برای تست کامل با دیتابیس:
 

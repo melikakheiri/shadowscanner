@@ -1,8 +1,12 @@
 """
 تست‌های آفلاین انجین — بدون شبکه، بدون دیتابیس، بدون هیچ API یا سرویس بیرونی.
 
-اجرا (از پوشه backend):
-    python3 tests/test_engine.py
+اجرا (از پوشه backend) — هر دو روش کار می‌کند:
+    python tests/test_engine.py
+    python -m unittest discover -s tests -p "test_engine.py" -v
+
+هیچ وابستگی بیرونی لازم نیست (نه pip install، نه دیتابیس، نه اینترنت)؛
+فقط کتابخانه استاندارد پایتون.
 
 اگر همه تست‌ها سبز شدند، انجین قاعده‌ای فاز ۱ و ۲ سالم است.
 """
@@ -353,7 +357,13 @@ def test_engagement() -> None:
     check("هدرهای دیگر حفظ می‌شوند", merged.get("X-Other") == "1")
 
 
-async def main() -> None:
+async def run_all() -> int:
+    """
+    همه تست‌ها را اجرا می‌کند و کد خروج را برمی‌گرداند (۰ = موفق).
+    خروجی چاپ‌شده هم برای اسکریپت و هم برای unittest مفید است.
+    """
+    RESULTS.clear()
+
     test_rubric()
     await test_info_disclosure()
     await test_http_methods()
@@ -371,7 +381,29 @@ async def main() -> None:
         for name, _, detail in failed:
             print(f"  • {name} {detail}")
 
-    sys.exit(1 if failed else 0)
+    return 1 if failed else 0
+
+
+async def main() -> None:
+    sys.exit(await run_all())
+
+
+try:
+    import unittest
+except ImportError:  # pragma: no cover - پایتون بدون unittest (نادر)
+    unittest = None  # type: ignore[assignment]
+
+if unittest is not None:
+
+    class EngineOfflineTests(unittest.TestCase):
+        """
+        پوشش unittest تا دستور زیر هم کار کند:
+            python -m unittest discover -s tests -p "test_engine.py" -v
+        """
+
+        def test_offline_engine(self) -> None:
+            code = asyncio.run(run_all())
+            self.assertEqual(code, 0, "برخی از تست‌های آفلاین ناموفق بودند")
 
 
 if __name__ == "__main__":
