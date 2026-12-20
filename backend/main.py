@@ -45,12 +45,16 @@ from api.routes.scans import router as scans_router
 from api.routes.targets import router as targets_router
 # [SHADOWSCAN-PATCH] فاز ۳: تریاژ یافته‌ها
 from api.routes.triage import router as triage_router
+# [SHADOWSCAN-PATCH] فاز ۴: اسکن سورس‌کد
+from api.routes.source_scans import router as source_scans_router
 
 app.include_router(targets_router, prefix="/api/targets", tags=["Targets"])
 app.include_router(scans_router, prefix="/api/scans", tags=["Scans"])
 app.include_router(findings_router, prefix="/api/findings", tags=["Findings"])
 # [SHADOWSCAN-PATCH] اینباکس و تریاژ یافته‌ها
 app.include_router(triage_router, prefix="/api/triage", tags=["Triage"])
+# [SHADOWSCAN-PATCH] اسکن سورس‌کد (قاعده‌ای، بدون API)
+app.include_router(source_scans_router, prefix="/api/source-scans", tags=["Source Scans"])
 
 
 # ── Health ──────────────────────────────────

@@ -191,6 +191,126 @@ CATEGORY_RUBRICS: dict[str, Rubric] = {
         impact="کوکی بدون Secure/HttpOnly/SameSite در معرض سرقت یا استفاده میان‌سایتی است.",
         remediation="پرچم‌های Secure، HttpOnly و SameSite را روی کوکی‌های نشست بگذارید.",
     ),
+    # ── فاز ۴: دسته‌های اسکن سورس‌کد (بدون API) ──
+    "hardcoded_secret": Rubric(
+        category="hardcoded_secret",
+        severity=Severity.HIGH,
+        cwe_id="CWE-798",
+        cvss_score=7.5,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+        impact=(
+            "افشای اعتبارنامه/کلید در سورس: دسترسی به سرویس‌های داخلی یا ابری، "
+            "حرکت جانبی و در مواردی تصاحب حساب."
+        ),
+        remediation=(
+            "مقدار را به متغیر محیطی یا Secret Manager منتقل کنید، سکرت افشاشده را "
+            "فوراً بچرخانید (rotate) و تاریخچه گیت را پاک‌سازی کنید."
+        ),
+        confidence=Confidence.FIRM,
+    ),
+    "command_injection": Rubric(
+        category="command_injection",
+        severity=Severity.CRITICAL,
+        cwe_id="CWE-78",
+        cvss_score=9.8,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+        impact="اجرای دستور دلخواه سیستمی با دسترسی برنامه (RCE).",
+        remediation=(
+            "دستور را با آرگومان‌های جدا و بدون shell اجرا کنید (execFile / subprocess.run با shell=False)، "
+            "ورودی را با allow-list اعتبارسنجی کنید و کمترین دسترسی را به کاربر سرویس بدهید."
+        ),
+    ),
+    "code_injection": Rubric(
+        category="code_injection",
+        severity=Severity.CRITICAL,
+        cwe_id="CWE-95",
+        cvss_score=9.8,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+        impact="اجرای کد دلخواه در فرایند برنامه؛ در سمت کلاینت منجر به XSS و تصاحب نشست می‌شود.",
+        remediation=(
+            "eval/exec را حذف کنید و از پارسرهای ساخت‌یافته (JSON، ast.literal_eval) استفاده کنید؛ "
+            "CSP را بدون unsafe-eval تنظیم کنید."
+        ),
+    ),
+    "path_traversal": Rubric(
+        category="path_traversal",
+        severity=Severity.HIGH,
+        cwe_id="CWE-22",
+        cvss_score=7.5,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+        impact="خواندن فایل‌های دلخواه سرور (مثل .env یا کلیدها) و افشای سورس.",
+        remediation=(
+            "مسیر را resolve کنید و بررسی کنید داخل پوشه مجاز بماند، «..» را رد کنید و "
+            "از allow-list نام فایل یا path.basename استفاده کنید."
+        ),
+    ),
+    "insecure_deserialization": Rubric(
+        category="insecure_deserialization",
+        severity=Severity.CRITICAL,
+        cwe_id="CWE-502",
+        cvss_score=9.8,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+        impact="اجرای کد از طریق داده سریالایزشده (pickle/yaml/ObjectInputStream/unserialize).",
+        remediation=(
+            "برای داده غیرقابل‌اعتماد از JSON یا فرمت‌های امن استفاده کنید؛ در Python از "
+            "yaml.safe_load، در Java از ObjectInputFilter و در PHP از json_decode استفاده کنید."
+        ),
+    ),
+    "weak_crypto": Rubric(
+        category="weak_crypto",
+        severity=Severity.MEDIUM,
+        cwe_id="CWE-327",
+        cvss_score=5.9,
+        cvss_vector="CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
+        impact="شکستن هش/رمزنگاری ضعیف: بازیابی رمز عبور، جعل امضا یا توکن.",
+        remediation="برای رمز عبور از bcrypt/argon2، برای هش از SHA-256+ و برای توکن از CSPRNG استفاده کنید.",
+    ),
+    "insecure_random": Rubric(
+        category="insecure_random",
+        severity=Severity.MEDIUM,
+        cwe_id="CWE-338",
+        cvss_score=5.9,
+        cvss_vector="CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
+        impact="پیش‌بینی توکن‌های نشست/بازیابی رمز و تصاحب حساب.",
+        remediation="از مولد امن استفاده کنید: secrets در Python، crypto.randomBytes/randomUUID در Node، SecureRandom در Java.",
+    ),
+    "debug_mode": Rubric(
+        category="debug_mode",
+        severity=Severity.MEDIUM,
+        cwe_id="CWE-489",
+        cvss_score=5.3,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+        impact="افشای صفحه خطای تعاملی/اطلاعات داخلی؛ در برخی چارچوب‌ها تا اجرای کد.",
+        remediation="Debug را تنها در توسعه فعال کنید و مقدارش را از متغیر محیطی بخوانید.",
+    ),
+    "ssti": Rubric(
+        category="ssti",
+        severity=Severity.HIGH,
+        cwe_id="CWE-1336",
+        cvss_score=8.1,
+        cvss_vector="CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+        impact="تزریق قالب و در بسیاری از موتورها اجرای کد سمت سرور.",
+        remediation="قالب را در فایل نگه دارید و داده کاربر را فقط به‌صورت متغیر پاس دهید.",
+    ),
+    "insecure_jwt": Rubric(
+        category="insecure_jwt",
+        severity=Severity.HIGH,
+        cwe_id="CWE-347",
+        cvss_score=7.5,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+        impact="جعل توکن JWT و دور زدن احراز هویت/تعیین هویت.",
+        remediation="همیشه verify را با الگوریتم مشخص صدا بزنید و الگوریتم none را رد کنید.",
+        confidence=Confidence.TENTATIVE,
+    ),
+    "file_inclusion": Rubric(
+        category="file_inclusion",
+        severity=Severity.CRITICAL,
+        cwe_id="CWE-98",
+        cvss_score=9.8,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+        impact="خواندن/اجرای فایل دلخواه روی سرور و در نتیجه اجرای کد.",
+        remediation="از allow-list نام فایل استفاده کنید و عبارت‌های پوشه‌ای را رد کنید.",
+    ),
 }
 
 # ──────────────────────────────────────────────
@@ -210,6 +330,15 @@ CWE_SEVERITY: dict[str, Severity] = {
     "CWE-200": Severity.LOW,       # info exposure
     "CWE-693": Severity.LOW,       # protection mechanism failure
     "CWE-614": Severity.MEDIUM,    # cookie without Secure
+    # فاز ۴: اسکن سورس
+    "CWE-798": Severity.HIGH,      # hardcoded credential
+    "CWE-502": Severity.CRITICAL,  # insecure deserialization
+    "CWE-327": Severity.MEDIUM,    # weak crypto
+    "CWE-338": Severity.MEDIUM,    # insecure random
+    "CWE-489": Severity.MEDIUM,    # debug mode enabled
+    "CWE-1336": Severity.HIGH,     # template injection
+    "CWE-347": Severity.HIGH,      # improper JWT verification
+    "CWE-98": Severity.CRITICAL,   # file inclusion
 }
 
 # اگر همه چیز ناشناس بود

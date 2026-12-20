@@ -131,3 +131,55 @@ def render_poc(
 def has_template(cwe_id: str) -> bool:
     """آیا برای این CWE قالب اختصاصی داریم؟"""
     return cwe_id in _POC_TEMPLATES
+
+
+# ──────────────────────────────────────────────
+# قالب PoC برای یافته‌های اسکن سورس (فاز ۴)
+# ──────────────────────────────────────────────
+SOURCE_POC_TEMPLATE = """# بازتولید دستی یافته — {title}
+# فایل: {file}:{line}
+# {cwe}
+# هشدار: فقط روی نمونه‌ای که مالک آن هستید یا مجوز تست دارید.
+
+# کد مشکوک:
+{code}
+
+# گام پیشنهادی بررسی (اجرا نشده است):
+{hint}
+
+# {disclaimer}
+"""
+
+
+def render_source_poc(
+    *,
+    title: str,
+    file: str,
+    line: int,
+    cwe_id: str,
+    code: str,
+    hint: str = "",
+) -> str:
+    """
+    متن بازتولید دستی برای یک یافته سورس. هیچ کدی در اینجا اجرا نمی‌شود
+    (همان قانون OpenHack: اسکن سورس PoC را فقط می‌نویسد).
+    """
+    cleaned_code = "\n".join(
+        f"  {row}" for row in (code or "").splitlines()[:12]
+    ) or "  (بدون جزئیات)"
+
+    body = SOURCE_POC_TEMPLATE
+    values = {
+        "{title}": title or "finding",
+        "{file}": file or "(unknown file)",
+        "{line}": str(line),
+        "{cwe}": cwe_id or "CWE-200",
+        "{code}": cleaned_code,
+        "{hint}": hint or "کد را بازبینی کنید و مسیر داده تا نقطه حساس را دنبال کنید.",
+        "{disclaimer}": POC_DISCLAIMER,
+    }
+
+    for key, value in values.items():
+        body = body.replace(key, value)
+
+    return body

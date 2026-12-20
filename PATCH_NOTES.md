@@ -268,7 +268,86 @@ Orchestrator ── discovery → analysis → vuln_testing
 | ۱ | گسترش انجین قاعده‌ای (۶ آنالایزر جدید) | ✅ همین پچ |
 | ۲ | روبریك شدت + PoC خودکار | ✅ همین پچ |
 | ۳ | تریاژ و اینباکس یافته‌ها (API + جدول) | ✅ همین پچ |
-| ۴ | اسکن سورس‌کد (مثل `code-scanning` OpenHack) | ⏳ بعدی |
+| ۴ | اسکن سورس‌کد قاعده‌ای (inventory → rules → validate → dedupe) | ✅ همین پچ |
 | ۵ | داشبورد وب (Next.js/React) روی همین API | ⏳ |
 | ۶ | دستیار قاعده‌ای (بدون API) | ⏳ |
 | ۷ | CLI (`shadowscan scan`) + اتصال اختیاری Ollama | ⏳ |
+
+
+---
+
+# فاز ۴ — اسکن سورس‌کد (قاعده‌ای، بدون API)
+
+معادل `src/harnesses/code-scanning/` در OpenHack، ولی به‌جای مدل زبانی از
+**الگوهای ثابت + روبریك ثابت + قالب PoC** استفاده می‌کند. کد هرگز اجرا نمی‌شود.
+
+## فایل‌های جدید
+
+```
+backend/
+├── core/
+│   ├── source_inventory.py     ← inventory: پیمایش، ignore، سقف‌ها، تشخیص زبان
+│   ├── source_rules.py         ← ۳۵ قاعده برای Python/JS/TS/PHP/Java/Go
+│   ├── source_scanner.py       ← خط لوله: rules → validate → dedupe → report
+│   └── source_orchestrator.py  ← ذخیره در scans/findings/evidence + phase/log
+├── api/routes/source_scans.py  ← /api/source-scans/* (start, list, rules, detail)
+└── tests/test_source_scan.py   ← ۵۸ تست آفلاین (بدون شبکه/دیتابیس)
+```
+
+ویرایش‌ها: `main.py` (ثبت روت)، `core/severity_rubric.py` (۱۱ دسته جدید سورس)،
+`core/poc_templates.py` (تابع `render_source_poc`).
+
+## API
+
+```bash
+# فهرست قواعد
+curl localhost:8000/api/source-scans/rules
+
+# شروع اسکن — تأیید مجوز اجباری است (Safeguard)
+curl -X POST localhost:8000/api/source-scans/start -H 'Content-Type: application/json' -d '{
+  "path": "/abs/path/to/project",
+  "authorized_by": "tester",
+  "confirmed": true,
+  "config": { "limits": { "max_files": 500 } }
+}'
+
+# وضعیت و یافته‌ها
+curl localhost:8000/api/source-scans/<scan_id>
+curl "localhost:8000/api/findings/?scan_id=<scan_id>"
+curl localhost:8000/api/triage/            # یافته‌های سورس هم در اینباکس هستند
+```
+
+یافته‌ها در همان جدول‌های `findings`/`evidence` ذخیره می‌شوند
+(`scan_type="source"`, `location="path:line"`)، پس تریاژ و اینباکس بدون تغییر کار می‌کنند.
+برای هر مسیر یک ردیف `Target` با `base_url = file://<abs path>` ساخته می‌شود.
+
+## قواعد (۳۵ مورد)
+
+| زبان | نمونه قواعد |
+|---|---|
+| Python | SQLi با f-string/format، `os.system`/`shell=True`، `eval/exec`، `pickle/yaml.load`، `verify=False`، `hashlib.md5`، `random` برای توکن، `debug=True`، `render_template_string`، `open(request…)` |
+| JS/TS | `eval`/`new Function`، `innerHTML`/`dangerouslySetInnerHTML`، `exec(` با template، SQL با `${}`، سکرت ثابت، `rejectUnauthorized:false`، `createHash("md5")`، `Math.random` توکن، CORS `*`، JWT `algorithms:["none"]`/`jwt.decode`، `sendFile(req…)` |
+| PHP | SQLi با `$_GET`، `system/shell_exec/exec`، `eval/assert`، `echo $_GET`، `include $_GET`، `unserialize`، `md5($password)` |
+| Java | `Runtime.exec`، `createStatement().executeQuery("…"+`، `new ObjectInputStream`، سکرت ثابت |
+| Go | `exec.Command("sh","-c"…)`، `db.Query(fmt.Sprintf…)`، `InsecureSkipVerify:true`، `md5.New` |
+| همه | کلید خصوصی PEM، `AKIA…` (AWS)، `ghp_…`/`github_pat_…`، `xoxb-…` (Slack)، URL پایگاه داده با رمز |
+
+## قواعد ایمنی و کاهش مثبت کاذب
+
+- **کد اجرا نمی‌شود**؛ PoC فقط متن بازتولید دستی است (`executed: False`).
+- **سکرت‌ها redact می‌شوند**: در گزارش فقط `[REDACTED]` دیده می‌شود، نه مقدار واقعی.
+- سکرت‌ها در مسیرهای تست (`tests/`, `__tests__/`, `*.test.*`, `*_test.py`) گزارش نمی‌شوند.
+- خطوطی که از `process.env` / `os.environ` می‌خوانند یا مقدارشان placeholder است نادیده گرفته می‌شوند.
+- `pytest`-style: هر خط حداکثر یک یافته برای هر CWE (dedupe روی path+line+cwe).
+- فایل‌های minified (خط بلندتر از ۳۰۰۰ کاراکتر) و باینری بررسی نمی‌شوند.
+- سقف‌ها: `max_files=2000`، `max_file_bytes=512KB`، `max_total_bytes=8MB` — قابل تنظیم از `config.limits`.
+- ریشه دیسک یا مسیرهای خیلی سطح‌بالا رد می‌شوند؛ symlink دنبال نمی‌شود و هر فایل باید داخل ریشه بماند.
+
+## اجرای تست‌ها
+
+```bash
+cd backend
+python tests/test_source_scan.py
+python -m unittest discover -s tests -p "test_source_scan.py" -v
+```
+خروجی مورد انتظار: `58/58 تست موفق` (در کنار `53/53` فازهای قبل).
