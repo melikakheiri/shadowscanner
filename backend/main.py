@@ -50,6 +50,8 @@ from api.routes.targets import router as targets_router
 from api.routes.triage import router as triage_router
 # [SHADOWSCAN-PATCH] فاز ۴: اسکن سورس‌کد
 from api.routes.source_scans import router as source_scans_router
+# [SHADOWSCAN-PATCH] فاز ۶: دستیار قاعده‌ای (بدون API)
+from api.routes.assistant import router as assistant_router
 
 app.include_router(targets_router, prefix="/api/targets", tags=["Targets"])
 app.include_router(scans_router, prefix="/api/scans", tags=["Scans"])
@@ -58,6 +60,8 @@ app.include_router(findings_router, prefix="/api/findings", tags=["Findings"])
 app.include_router(triage_router, prefix="/api/triage", tags=["Triage"])
 # [SHADOWSCAN-PATCH] اسکن سورس‌کد (قاعده‌ای، بدون API)
 app.include_router(source_scans_router, prefix="/api/source-scans", tags=["Source Scans"])
+# [SHADOWSCAN-PATCH] دستیار قاعده‌ای — بدون مدل زبانی
+app.include_router(assistant_router, prefix="/api/assistant", tags=["Assistant"])
 
 
 # ── داشبورد وب (فاز ۵) ─────────────────────

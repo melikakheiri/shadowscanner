@@ -33,6 +33,7 @@ const state = {
   targets: [],
   rules: null,
   sourceDetail: null,
+  chat: { messages: [], suggestions: [], pending: false },
   modal: null,
   busy: false,
   lastRefresh: null,
@@ -163,7 +164,7 @@ function markRefresh() {
 // ──────────────────────────────────────────────
 function currentViewFromHash() {
   const raw = (window.location.hash || '#/overview').replace(/^#\/?/, '').split('?')[0];
-  return ['overview', 'findings', 'scans', 'source', 'targets'].includes(raw) ? raw : 'overview';
+  return ['overview', 'findings', 'scans', 'source', 'targets', 'assistant'].includes(raw) ? raw : 'overview';
 }
 
 async function setView(view) {
@@ -181,6 +182,8 @@ async function setView(view) {
       await Promise.all([loadScans(), loadRules()]);
     } else if (view === 'targets') {
       await loadTargets();
+    } else if (view === 'assistant') {
+      await loadSuggestions();
     }
   } catch (error) {
     flash(error.message);
@@ -198,6 +201,7 @@ const TITLES = {
   scans: 'اسکن‌های وب',
   source: 'اسکن سورس‌کد',
   targets: 'هدف‌ها',
+  assistant: 'دستیار',
 };
 
 function render() {
@@ -217,6 +221,7 @@ function render() {
   else if (state.view === 'scans') view.innerHTML = renderScans();
   else if (state.view === 'source') view.innerHTML = renderSource();
   else if (state.view === 'targets') view.innerHTML = renderTargets();
+  else if (state.view === 'assistant') view.innerHTML = renderAssistant();
 
   markRefresh();
 }
@@ -642,6 +647,116 @@ function renderTargets() {
   `;
 }
 
+
+// ──────────────────────────────────────────────
+// VIEW: ASSISTANT (فاز ۶ — قاعده‌ای، بدون API)
+// ──────────────────────────────────────────────
+async function loadSuggestions() {
+  if (state.chat.suggestions.length) return;
+
+  try {
+    const data = await api('/api/assistant/suggestions');
+    state.chat.suggestions = Array.isArray(data.suggestions) ? data.suggestions : [];
+  } catch (_) {
+    state.chat.suggestions = [];
+  }
+}
+
+function renderAssistant() {
+  const messages = state.chat.messages;
+  const suggestions = state.chat.suggestions;
+
+  const bubble = (message) => {
+    const items = (message.items || []).map((item) => {
+      const id = item.finding_id || '';
+      return `
+        <div class="chat-item" data-finding="${esc(id)}">
+          ${sevBadge(item.severity)} ${esc(item.title || '')}
+          <span class="cell-sub mono">${esc(item.location || '')}</span>
+        </div>`;
+    }).join('');
+
+    const links = (message.links || []).map((link) =>
+      `<a class="btn btn-ghost btn-sm" href="${esc(link.href)}">${esc(link.label)}</a>`).join('');
+
+    return `
+      <div class="chat-msg ${message.role === 'user' ? 'user' : 'bot'}">${esc(message.text)}
+        ${items ? `<div class="chat-items">${items}</div>` : ''}
+        ${links ? `<div class="chat-suggest">${links}</div>` : ''}
+      </div>`;
+  };
+
+  return `
+    <div class="card">
+      <div class="card-head"><h2>دستیار ShadowScanner</h2></div>
+      <p class="card-note">
+        پاسخ‌ها از داده‌های واقعی دیتابیس ساخته می‌شوند؛ هیچ مدل زبانی یا کلید API در کار نیست.
+        دستیار فقط می‌خواند و وضعیتی را تغییر نمی‌دهد.
+      </p>
+
+      <div class="chat-log" id="chat-log">
+        ${messages.length ? messages.map(bubble).join('') : `
+          <div class="chat-msg bot">سلام! من دستیار محلی هستم. مثلاً بپرسید: «یافته‌های بحرانی چیست؟»</div>`}
+      </div>
+
+      ${suggestions.length ? `
+        <div class="chat-suggest">
+          ${suggestions.map((text) =>
+            `<button type="button" class="btn btn-ghost btn-sm" data-action="ask-suggestion" data-question="${esc(text)}">${esc(text)}</button>`).join('')}
+        </div>` : ''}
+
+      <div class="chat-input-row">
+        <textarea id="chat-input" placeholder="سؤال خود را بنویسید… (Enter برای ارسال)"></textarea>
+        <button type="button" class="btn btn-primary" data-action="ask-assistant" ${state.chat.pending ? 'disabled' : ''}>ارسال</button>
+        <button type="button" class="btn btn-ghost" data-action="clear-chat" title="پاک کردن گفتگو">پاک‌کردن</button>
+      </div>
+      <p class="chat-note">
+        نمونه‌ها: «چند یافته باز دارم؟» · «سکرت‌ها را نشان بده» · «راه اصلاح بده» · «آخرین اسکن‌های سورس» · «چطور اسکن شروع کنم؟»
+      </p>
+    </div>
+  `;
+}
+
+function scrollChat() {
+  const log = $('#chat-log');
+  if (log) log.scrollTop = log.scrollHeight;
+}
+
+async function askAssistant(text) {
+  const question = String(text || '').trim();
+
+  if (!question || state.chat.pending) return;
+
+  state.chat.pending = true;
+  state.chat.messages.push({ role: 'user', text: question });
+  render();
+  scrollChat();
+
+  try {
+    const reply = await api('/api/assistant/ask', {
+      method: 'POST',
+      body: JSON.stringify({ question }),
+    });
+
+    state.chat.messages.push({
+      role: 'bot',
+      text: reply.text || '',
+      items: reply.items || [],
+      links: reply.links || [],
+    });
+
+    if (Array.isArray(reply.suggestions) && reply.suggestions.length) {
+      state.chat.suggestions = reply.suggestions;
+    }
+  } catch (error) {
+    state.chat.messages.push({ role: 'bot', text: `خطا: ${error.message}` });
+  } finally {
+    state.chat.pending = false;
+    render();
+    scrollChat();
+  }
+}
+
 // ──────────────────────────────────────────────
 // FINDING MODAL
 // ──────────────────────────────────────────────
@@ -973,6 +1088,23 @@ async function handleAction(action, element) {
       return;
     }
 
+    if (action === 'ask-assistant') {
+      const input = $('#chat-input');
+      await askAssistant(input ? input.value : '');
+      return;
+    }
+
+    if (action === 'ask-suggestion') {
+      await askAssistant(element.dataset.question || '');
+      return;
+    }
+
+    if (action === 'clear-chat') {
+      state.chat.messages = [];
+      render();
+      return;
+    }
+
     if (action === 'delete-target') {
       const id = element.dataset.id;
       state.busy = true;
@@ -1019,6 +1151,16 @@ document.addEventListener('change', (event) => {
 
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && state.modal) closeModal();
+
+  if (
+    event.key === 'Enter' &&
+    !event.shiftKey &&
+    event.target &&
+    event.target.id === 'chat-input'
+  ) {
+    event.preventDefault();
+    askAssistant(event.target.value);
+  }
 });
 
 $('#modal').addEventListener('click', (event) => {
