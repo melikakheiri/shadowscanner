@@ -1,0 +1,29 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+backend/test_certs/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+
+# IDEs and operating systems
+.vscode/
+.idea/
+.DS_Store
+
+# Logs and local data
+*.log
+logs/
+data/
+
+# Future frontend
+node_modules/
+dist/

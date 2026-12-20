@@ -1,0 +1,59 @@
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from config import get_settings
+from models.database import close_db, init_db
+
+logging.basicConfig(level=logging.INFO)
+
+settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup
+    await init_db(settings.database_url)
+    print(f"🚀 {settings.app_name} started")
+    yield
+    # Shutdown
+    await close_db()
+    print(f"🛑 {settings.app_name} stopped")
+
+
+app = FastAPI(
+    title="SHADOWSCAN API",
+    description="پلتفرم ارزیابی امنیت وب",
+    version="0.1.0",
+    lifespan=lifespan,
+)
+
+# CORS (برای اتصال فرانت‌اند)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# ── روت‌ها ──────────────────────────────────
+from api.routes.findings import router as findings_router
+from api.routes.scans import router as scans_router
+from api.routes.targets import router as targets_router
+
+app.include_router(targets_router, prefix="/api/targets", tags=["Targets"])
+app.include_router(scans_router, prefix="/api/scans", tags=["Scans"])
+app.include_router(findings_router, prefix="/api/findings", tags=["Findings"])
+
+
+# ── Health ──────────────────────────────────
+@app.get("/api/health", tags=["System"])
+async def health_check():
+    return {
+        "status": "ok",
+        "app": settings.app_name,
+        "version": "0.1.0",
+    }
