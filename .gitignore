@@ -1,0 +1,43 @@
+# ── Secrets and local configuration ──
+# .env هرگز نباید commit شود. نمونه‌اش در .env.example نگه داشته می‌شود.
+.env
+.env.*
+!.env.example
+!.env.sample
+
+*.key
+*.pem
+*.p12
+secrets/
+credentials*.json
+
+# ── Python ──
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ── Tooling / OS ──
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# ── Logs and local data ──
+*.log
+logs/
+data/
+
+# ── Future frontend / builds ──
+node_modules/
+dist/
+build/
+.next/
+out/
