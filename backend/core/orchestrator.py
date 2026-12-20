@@ -74,11 +74,15 @@ class ScanOrchestrator:
             )
             profile = get_scan_profile(self.config)
 
+            # شناسه engagement برای هدر نشانگر ترافیک (Safeguard)
+            engagement_id = (self.config.get("_engagement") or {}).get("id")
+
             async with ScopedHTTPClient(
                 scope=scope,
                 profile=profile,
                 timeout=timeout,
                 verify=False,
+                engagement_id=engagement_id,
             ) as http_session:
                 all_findings = []
 

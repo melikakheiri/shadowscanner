@@ -43,10 +43,14 @@ app.add_middleware(
 from api.routes.findings import router as findings_router
 from api.routes.scans import router as scans_router
 from api.routes.targets import router as targets_router
+# [SHADOWSCAN-PATCH] فاز ۳: تریاژ یافته‌ها
+from api.routes.triage import router as triage_router
 
 app.include_router(targets_router, prefix="/api/targets", tags=["Targets"])
 app.include_router(scans_router, prefix="/api/scans", tags=["Scans"])
 app.include_router(findings_router, prefix="/api/findings", tags=["Findings"])
+# [SHADOWSCAN-PATCH] اینباکس و تریاژ یافته‌ها
+app.include_router(triage_router, prefix="/api/triage", tags=["Triage"])
 
 
 # ── Health ──────────────────────────────────
