@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.engagement import AuthorizationError, require_authorization
 from core.orchestrator import ScanOrchestrator
 from models.database import get_session
 from models.schemas import Scan, Target
@@ -19,6 +20,9 @@ class ScanStart(BaseModel):
     scan_type: str = "full"
     auth_config_id: uuid.UUID | None = None
     config: dict = {}
+    # [Safeguard] بدون این دو فیلد هیچ اسکنی شروع نمی‌شود
+    authorized_by: str | None = None
+    confirmed: bool = False
 
 
 class ScanResponse(BaseModel):
@@ -61,13 +65,31 @@ async def start_scan(
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
 
+    # [Safeguard] تأیید مجوز: بدون آن اسکن شروع نمی‌شود
+    try:
+        engagement = require_authorization(
+            authorized_by=data.authorized_by,
+            confirmed=data.confirmed,
+            target=target.base_url,
+        )
+    except AuthorizationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    scan_config = dict(data.config or {})
+    scan_config["_engagement"] = {
+        "id": engagement.id,
+        "authorized_by": engagement.authorized_by,
+        "scope": engagement.scope,
+        "confirmed": True,
+    }
+
     # ایجاد رکورد اسکن
     scan = Scan(
         target_id=data.target_id,
         auth_config_id=data.auth_config_id,
         status="pending",
         scan_type=data.scan_type,
-        config=data.config,
+        config=scan_config,
     )
     session.add(scan)
     await session.commit()
@@ -78,7 +100,7 @@ async def start_scan(
         _run_scan_background,
         scan_id=str(scan.id),
         target_url=target.base_url,
-        config=data.config,
+        config=scan_config,
     )
 
     return scan

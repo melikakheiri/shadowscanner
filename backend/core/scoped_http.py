@@ -3,6 +3,7 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
+from core.engagement import merge_marker_headers
 from core.scan_policy import ScanProfile, ScopeGuard
 
 
@@ -33,10 +34,12 @@ class ScopedHTTPClient:
         profile: ScanProfile,
         timeout: float = 30.0,
         verify: bool = False,
+        engagement_id: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.scope = scope
         self.profile = profile
+        self.engagement_id = engagement_id
 
         client_kwargs: dict[str, Any] = {
             "timeout": timeout,
@@ -87,7 +90,7 @@ class ScopedHTTPClient:
             response = await self._client.request(
                 current_method,
                 current_url,
-                headers=headers,
+                headers=merge_marker_headers(headers, self.engagement_id),
                 follow_redirects=False,
                 **request_kwargs,
             )
