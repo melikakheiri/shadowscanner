@@ -20,7 +20,7 @@ import os
 import re
 import time
 
-from analyzers.base import EvidenceResult, FindingResult
+from analyzers.base import Confidence, EvidenceResult, FindingResult
 from core.finding_factory import make_finding
 from core.poc_templates import render_source_poc
 from core.severity_rubric import severity_rank
@@ -32,6 +32,7 @@ from core.source_inventory import (
     Inventory,
     build_inventory,
 )
+from core.source_ast import analyze_python
 from core.source_rules import TEST_PATH, SourceRule, rules_for
 
 logger = logging.getLogger("shadowscan.source_scanner")
@@ -39,6 +40,37 @@ logger = logging.getLogger("shadowscan.source_scanner")
 CONTEXT_LINES = 3
 MAX_EVIDENCE_CHARS = 4000
 
+# قواعد تحلیل AST (چندخطی) — pattern استفاده نمی‌شود؛ یافته‌ها از core.source_ast می‌آیند
+AST_RULES: dict[str, SourceRule] = {
+    "CWE-89": SourceRule(
+        id="py_ast_sqli_taint",
+        title="SQL Injection — رشته‌ی SQL داینامیک به execute() می‌رسد (تحلیل AST)",
+        category="sqli",
+        cwe_id="CWE-89",
+        languages=("python",),
+        pattern=re.compile(r"$^"),
+        description=(
+            "یک رشته‌ی SQL با مقدار غیرثابت (f-string/format/%/الحاق) ساخته شده و به "
+            "execute()/executemany() داده می‌شود. ورودی کاربر می‌تواند ساختار کوئری را تغییر دهد."
+        ),
+        poc_hint="از کوئری پارامتری استفاده کنید: cursor.execute('SELECT … WHERE id = %s', (user_id,))",
+        confidence=Confidence.FIRM,
+    ),
+    "CWE-78": SourceRule(
+        id="py_ast_command_taint",
+        title="Command Injection — فرمان داینامیک به اجرا داده می‌شود (تحلیل AST)",
+        category="command_injection",
+        cwe_id="CWE-78",
+        languages=("python",),
+        pattern=re.compile(r"$^"),
+        description=(
+            "فرمان پوسته با مقدار غیرثابت به os.system/subprocess.* داده می‌شود یا با shell=True "
+            "اجرا می‌شود؛ ورودی کاربر می‌تواند فرمان دلخواه اجرا کند."
+        ),
+        poc_hint="به‌جای پوسته از آرگومان‌های جدا استفاده کنید: subprocess.run(['ls', path]) بدون shell=True",
+        confidence=Confidence.FIRM,
+    ),
+}
 
 # ──────────────────────────────────────────────
 # RESULT
@@ -155,6 +187,30 @@ def scan_inventory(inventory: Inventory) -> SourceScanOutcome:
 
             if hits:
                 outcome.rule_hits[rule.id] = outcome.rule_hits.get(rule.id, 0) + hits
+
+        # تحلیل AST پایتون: جریان داده‌ی چندخطی که regex تک‌خطی نمی‌بیند
+        if file.language == "python":
+            for hit in analyze_python("\n".join(lines)):
+                index = int(hit["line"]) - 1
+                if index < 0 or index >= len(lines):
+                    continue
+                dedupe_key = (file.path, index + 1, hit["cwe"])
+                if dedupe_key in seen:
+                    continue
+                seen.add(dedupe_key)
+                rule = AST_RULES[hit["cwe"]]
+                finding = _build_finding(
+                    rule=rule,
+                    file_path=file.path,
+                    lines=lines,
+                    index=index,
+                    root=str(inventory.root),
+                    line=lines[index],
+                )
+                if finding is not None:
+                    finding.description = f"{hit['title']} — محل: {finding.location} (تحلیل AST)"
+                    outcome.findings.append(finding)
+                    outcome.rule_hits[rule.id] = outcome.rule_hits.get(rule.id, 0) + 1
 
     # مرتب‌سازی قطعی: ابتدا شدت، سپس مسیر و شماره خط
     outcome.findings.sort(

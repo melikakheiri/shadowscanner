@@ -19,9 +19,12 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from analyzers.base import FindingResult
+from core.fingerprint import record_fingerprints
+from core.source_git import changed_files, filter_findings
 from core.risk_scorer import calculate_risk_score
 from core.source_inventory import (
     MAX_FILE_BYTES,
@@ -100,10 +103,39 @@ class SourceScanOrchestrator:
             limits = resource_limits(self.config)
             outcome = scan_path(self.root_path, **limits)
 
+            # حالت diff: فقط یافته‌های فایل‌های تغییرکرده نسبت به شاخه‌ی پایه
+            git_base = str(self.config.get("git_base") or "").strip()
+            if git_base:
+                changed = changed_files(self.root_path, git_base)
+                if changed is None:
+                    outcome.skipped.append(f"git_base '{git_base}' not available; full scan done")
+                else:
+                    outcome.findings, dropped = filter_findings(outcome.findings, changed)
+                    outcome.inventory = {
+                        **(outcome.inventory or {}),
+                        "git_base": git_base,
+                        "changed_files": len(changed),
+                        "dropped_unchanged": dropped,
+                    }
+
             self._finish_phase(phase, raw_output=outcome.inventory)
             phase = self._start_phase("rules")
 
             saved = await self._save_findings(outcome)
+
+            # اثر انگشت: تشخیص «جدید / تکراری» نسبت به اسکن‌های قبلی همین مسیر
+            rows = (
+                await self.session.execute(
+                    select(FindingDB).where(FindingDB.scan_id == scan.id)
+                )
+            ).scalars().all()
+            fp_counts = await record_fingerprints(
+                self.session,
+                scan_id=scan.id,
+                target_id=scan.target_id,
+                target_url=f"file://{self.root_path}",
+                findings=rows,
+            )
 
             self._finish_phase(
                 phase,
@@ -114,6 +146,7 @@ class SourceScanOrchestrator:
 
             merged = dict(scan.config or {})
             merged["source"] = outcome.summary()
+            merged["fingerprints"] = fp_counts
             merged["engine"] = "rule-based (no LLM/API)"
             scan.config = merged
             scan.status = "completed"
