@@ -1,4 +1,5 @@
 import logging
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -52,6 +53,29 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# ── نرمال‌سازی مسیرهای ویندوزی (%5C) و ضدکش داشبورد ──
+# اگر لینک از فایل‌پیکر ساخته شده باشد، مسیر URL ممکن است بک‌اسلش ویندوزی داشته باشد
+# (مثل /backend/static/%5Cbackend%5Cstatic%5Cdashboard/)؛ آن را به مسیر تمیز ریدایرکت می‌کنیم.
+@app.middleware("http")
+async def normalize_windows_path(request, call_next):
+    path = request.url.path
+    if "\\" in path:
+        cleaned = re.sub(r"/{2,}", "/", path.replace("\\", "/"))
+        for _ in range(3):
+            new = (
+                cleaned.replace("/backend/static/backend/static/", "/backend/static/")
+                .replace("/dashboard/dashboard/", "/dashboard/")
+            )
+            if new == cleaned:
+                break
+            cleaned = new
+        return RedirectResponse(url=str(request.url.replace(path=cleaned)), status_code=308)
+    response = await call_next(request)
+    if path.startswith(("/dashboard", "/backend/static/dashboard")):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
 
 # ── روت‌ها ──────────────────────────────────
 from api.routes.findings import router as findings_router

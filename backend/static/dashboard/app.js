@@ -267,8 +267,10 @@ async function resolveApiBase() {
       if (!candidates.includes(u)) candidates.push(u);
     });
 
-    for (const cand of candidates) {
-      if (await probeFastApi(cand)) {
+    const probeResults = await Promise.all(candidates.map((cand) => probeFastApi(cand)));
+    for (let i = 0; i < candidates.length; i++) {
+      if (probeResults[i]) {
+        const cand = candidates[i];
         const isSameOrigin = (location.protocol === 'http:' || location.protocol === 'https:') && cand === location.origin;
         apiBaseCache = isSameOrigin ? '' : cand;
         syncDocsLink();
