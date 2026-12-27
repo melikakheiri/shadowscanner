@@ -20,6 +20,7 @@ settings = get_settings()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
+    settings.enforce_production_config()
     await init_db(settings.database_url)
     reports_dir = Path(settings.reports_dir)
     if not reports_dir.is_absolute():
@@ -48,7 +49,7 @@ app.add_middleware(ApiKeyMiddleware, api_key=settings.api_key)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
-    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
+    allow_origin_regex=None if settings.is_production else r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

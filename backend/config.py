@@ -1,7 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,6 +11,10 @@ class Settings(BaseSettings):
     app_name: str = "SHADOWSCAN"
     app_version: str = "0.3.0"
     debug: bool = False
+
+    # محیط اجرا: development | testing | production
+    # در production الزامات امنیتی (API_KEY، SECRET_KEY، رمز DB، CORS) در startup اجبار می‌شوند.
+    app_env: str = "development"
 
     # Database
     database_url: str = (
@@ -45,6 +49,60 @@ class Settings(BaseSettings):
     ollama_url: str = ""
     ollama_model: str = "llama3"
     ollama_timeout: int = 60
+
+    @field_validator("app_env", mode="before")
+    @classmethod
+    def _normalize_app_env(cls, value) -> str:
+        text = str(value or "development").strip().lower()
+        aliases = {
+            "dev": "development",
+            "development": "development",
+            "test": "testing",
+            "testing": "testing",
+            "prod": "production",
+            "production": "production",
+        }
+        if text not in aliases:
+            raise ValueError("APP_ENV must be one of: development, testing, production")
+        return aliases[text]
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env == "production"
+
+    def production_config_errors(self) -> list[str]:
+        """خطاهای پیکربندی ناامن در production (بدون افشای مقدار سکرت‌ها)."""
+        if not self.is_production:
+            return []
+
+        errors: list[str] = []
+        if not self.api_key.strip():
+            errors.append(
+                "API_KEY is empty; production requires an API key "
+                "(generate: python -m core.api_auth)"
+            )
+        if self.uses_default_db_password:
+            errors.append(
+                "DATABASE_URL uses the known default password; "
+                "set a strong unique database password in production"
+            )
+        if not self.secret_key.strip():
+            errors.append(
+                "SECRET_KEY is not set; production requires an explicit SECRET_KEY "
+                "(generate: python -m core.crypto) — auto-generated file keys are not used in production"
+            )
+        if "*" in [origin.strip() for origin in self.cors_origins.split(",")]:
+            errors.append("CORS_ORIGINS contains '*'; wildcard CORS is not allowed in production")
+        return errors
+
+    def enforce_production_config(self) -> None:
+        """در production با پیکربندی ناامن استارت را متوقف می‌کند (fail-fast با پیام قابل اقدام)."""
+        errors = self.production_config_errors()
+        if errors:
+            raise RuntimeError(
+                "Refusing to start with insecure production configuration:\n- "
+                + "\n- ".join(errors)
+            )
 
     @property
     def uses_default_db_password(self) -> bool:

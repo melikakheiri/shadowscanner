@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import secrets
 
 import posixpath
 
@@ -75,6 +76,15 @@ def check_api_key(configured: str | None, provided: str | None) -> bool:
         return False
 
     return hmac.compare_digest(str(configured), str(provided))
+
+
+def generate_api_key() -> str:
+    """کلید تصادفی امن برای API_KEY (تولید با: python -m core.api_auth)."""
+    return secrets.token_urlsafe(32)
+
+
+if __name__ == "__main__":
+    print(generate_api_key())
 
 
 class ApiKeyMiddleware:
