@@ -34,25 +34,41 @@ const state = {
   rules: null,
   sourceDetail: null,
   chat: { messages: [], suggestions: [], pending: false },
+  terminalLogs: [
+    { text: 'Initializing ShadowScanner v0.3.0...', ok: false },
+    { text: 'Local rule-based profile loaded', ok: false },
+    { text: 'Checking analyzer modules ........ [OK]', ok: true },
+  ],
+  heroPreset: 'quick',
   modal: null,
   busy: false,
   lastRefresh: null,
 };
 
-
-// ── i18n: فارسی / English (منو، عنوان‌ها، برچسب‌ها و دکمه‌ها؛ متن‌های تولیدشده توسط سرور فارسی می‌مانند) ──
+// ── i18n: فارسی / English ──
 const LANG_KEY = 'shadowscanner-lang';
 const I18N = {
   fa: {
-    'nav.overview': 'نمای کلی', 'nav.findings': 'یافته‌ها', 'nav.scans': 'اسکن‌های وب', 'nav.source': 'اسکن سورس‌کد',
-    'nav.targets': 'هدف‌ها', 'nav.assistant': 'دستیار', 'nav.docs': 'مستندات API ↗',
+    'nav.overview': 'داشبورد', 'nav.findings': 'یافته‌ها', 'nav.scans': 'تاریخچه اسکن', 'nav.source': 'اسکن سورس',
+    'nav.targets': 'هدف‌ها', 'nav.assistant': 'دستیار', 'nav.docs': 'گزارش / API ↗',
     'app.sub': 'اسکن وب و سورس‌کد، کاملاً محلی و قاعده‌ای — بدون هیچ API یا مدل زبانی.',
-    'top.refresh': 'به‌روزرسانی', 'top.theme': '☀️ روشن', 'top.lang': 'EN',
-    'title.overview': 'نمای کلی', 'title.findings': 'یافته‌ها', 'title.scans': 'اسکن‌های وب',
-    'title.source': 'اسکن سورس‌کد', 'title.targets': 'هدف‌ها', 'title.assistant': 'دستیار',
-    'findings.search': 'جستجو در عنوان/محل/دسته…', 'findings.export': 'خروجی CSV',
+    'top.refresh': 'به‌روزرسانی', 'top.theme': '☀️', 'top.lang': 'EN',
+    'title.overview': 'نمای کلی امنیت', 'title.findings': 'یافته‌های امنیتی', 'title.scans': 'اسکن‌های وب',
+    'title.source': 'اسکن سورس‌کد', 'title.targets': 'هدف‌های مجاز', 'title.assistant': 'دستیار هوشمند محلی',
+    'hero.online': 'SYSTEM ONLINE',
+    'hero.ready': 'Ready to scan',
+    'hero.sub': 'سیستم و اهداف وب خود را برای ریسک‌های امنیتی و خطاهای پیکربندی بررسی کنید.',
+    'hero.quick': 'Quick scan (سریع)',
+    'hero.full': 'Full active scan (کامل)',
+    'hero.source': 'Source code scan (سورس)',
+    'hero.start': '▷ Start scan',
+    'panel.latest': 'آخرین یافته‌ها',
+    'panel.viewAll': 'مشاهده همه ↗',
+    'panel.terminal': 'Live terminal',
+    'panel.clear': 'پاک‌کردن',
+    'findings.search': 'جستجو در عنوان/محل/دسته…', 'findings.export': 'خروجی گزارش',
     'sort.severity': 'مرتب‌سازی: شدت', 'sort.newest': 'مرتب‌سازی: جدیدترین',
-    'sev.critical': 'بحرانی', 'sev.high': 'بالا', 'sev.medium': 'متوسط', 'sev.low': 'کم', 'sev.info': 'اطلاعاتی',
+    'sev.critical': 'Critical', 'sev.high': 'High', 'sev.medium': 'Medium', 'sev.low': 'Low', 'sev.info': 'Info',
     'st.open': 'باز', 'st.resolved': 'حل‌شده', 'st.dismissed': 'ردشده',
     'scan.pending': 'در انتظار', 'scan.running': 'در حال اجرا', 'scan.completed': 'تمام‌شده', 'scan.failed': 'ناموفق', 'scan.cancelled': 'لغو‌شده',
     'th.title': 'عنوان', 'th.severity': 'شدت', 'th.validation': 'اعتبارسنجی', 'th.status': 'وضعیت', 'th.location': 'محل',
@@ -61,13 +77,24 @@ const I18N = {
     'toast.exported': 'خروجی CSV دانلود شد', 'toast.cancelled': 'اسکن لغو شد',
   },
   en: {
-    'nav.overview': 'Overview', 'nav.findings': 'Findings', 'nav.scans': 'Web scans', 'nav.source': 'Source scans',
-    'nav.targets': 'Targets', 'nav.assistant': 'Assistant', 'nav.docs': 'API docs ↗',
-    'app.sub': 'Web & source-code scanning — fully local and rule-based, no API or LLM.',
-    'top.refresh': 'Refresh', 'top.theme': '☀️ Light', 'top.lang': 'فا',
-    'title.overview': 'Overview', 'title.findings': 'Findings', 'title.scans': 'Web scans',
-    'title.source': 'Source scans', 'title.targets': 'Targets', 'title.assistant': 'Assistant',
-    'findings.search': 'Search title / location / category…', 'findings.export': 'Export CSV',
+    'nav.overview': 'Overview', 'nav.findings': 'Findings', 'nav.scans': 'History', 'nav.source': 'Source',
+    'nav.targets': 'Targets', 'nav.assistant': 'Assistant', 'nav.docs': 'Reports / API ↗',
+    'app.sub': 'Web & source-code scanning — fully local and rule-based, no cloud API.',
+    'top.refresh': 'Refresh', 'top.theme': '☀️', 'top.lang': 'فا',
+    'title.overview': 'Security overview', 'title.findings': 'Security findings', 'title.scans': 'Scan history',
+    'title.source': 'Source code scan', 'title.targets': 'Authorized targets', 'title.assistant': 'Local assistant',
+    'hero.online': 'SYSTEM ONLINE',
+    'hero.ready': 'Ready to scan',
+    'hero.sub': 'Check your system for security risks and misconfigurations.',
+    'hero.quick': 'Quick scan',
+    'hero.full': 'Full active scan',
+    'hero.source': 'Source code scan',
+    'hero.start': '▷ Start scan',
+    'panel.latest': 'Latest findings',
+    'panel.viewAll': 'View all ↗',
+    'panel.terminal': 'Live terminal',
+    'panel.clear': 'Clear',
+    'findings.search': 'Search title / location / category…', 'findings.export': 'Export report',
     'sort.severity': 'Sort: severity', 'sort.newest': 'Sort: newest',
     'sev.critical': 'Critical', 'sev.high': 'High', 'sev.medium': 'Medium', 'sev.low': 'Low', 'sev.info': 'Info',
     'st.open': 'Open', 'st.resolved': 'Resolved', 'st.dismissed': 'Dismissed',
@@ -80,7 +107,12 @@ const I18N = {
 };
 
 function currentLang() {
-  try { return localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'fa'; } catch (_) { return 'fa'; }
+  try {
+    const saved = localStorage.getItem(LANG_KEY);
+    return saved === 'fa' ? 'fa' : 'en';
+  } catch (_) {
+    return 'en';
+  }
 }
 
 function t(key) {
@@ -121,7 +153,12 @@ function fmtDate(iso) {
   if (!iso) return '—';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleString('fa-IR');
+  return date.toLocaleString(currentLang() === 'en' ? 'en-US' : 'fa-IR');
+}
+
+function fmtNum(val) {
+  const n = Number(val || 0);
+  return currentLang() === 'en' ? n.toLocaleString('en-US') : n.toLocaleString('fa-IR');
 }
 
 function shortId(id) {
@@ -141,6 +178,27 @@ function statusPill(status) {
 function triagePill(status) {
   const map = { open: 'pill-danger', resolved: 'pill-ok', dismissed: 'pill' };
   return `<span class="badge ${map[status] || 'pill'}">${esc(statusLabel(status) || status)}</span>`;
+}
+
+function logTerminal(text, ok = false) {
+  state.terminalLogs.push({ text: String(text), ok: Boolean(ok) });
+  if (state.terminalLogs.length > 40) state.terminalLogs.shift();
+  const box = $('#live-terminal');
+  if (box) {
+    box.innerHTML = renderTerminalLines();
+    box.scrollTop = box.scrollHeight;
+  }
+}
+
+function renderTerminalLines() {
+  if (!state.terminalLogs.length) {
+    return '<div class="term-line"><span class="term-prompt">&gt;</span><span>Awaiting command</span></div><span class="term-cursor"></span>';
+  }
+  return state.terminalLogs.map((entry) => `
+    <div class="term-line">
+      <span class="term-prompt">&gt;</span>
+      <span class="${entry.ok ? 'term-ok' : ''}">${esc(entry.text)}</span>
+    </div>`).join('') + '<span class="term-cursor"></span>';
 }
 
 const API_KEY_STORAGE = 'shadowscanner-api-key';
@@ -170,7 +228,9 @@ async function api(path, options = {}) {
   if (!response.ok) {
     let detail = `درخواست ناموفق (${response.status})`;
     if (response.status === 401) {
-      detail = 'API key لازم است (یا کلید ذخیره‌شده اشتباه است). در بخش «API key» در ستون کناری کلید را وارد کنید.';
+      detail = 'API key لازم است (یا کلید ذخیره‌شده اشتباه است). از دکمه 🔑 بالای صفحه کلید را وارد کنید.';
+      const pop = $('#key-popover');
+      if (pop) pop.hidden = false;
       const input = $('#api-key-input');
       if (input) input.focus();
     }
@@ -235,7 +295,9 @@ async function loadRules() {
 function markRefresh() {
   state.lastRefresh = new Date();
   const label = $('#last-refresh');
-  if (label) label.textContent = `آخرین به‌روزرسانی: ${state.lastRefresh.toLocaleTimeString('fa-IR')}`;
+  if (label) {
+    label.textContent = state.lastRefresh.toLocaleTimeString(currentLang() === 'en' ? 'en-US' : 'fa-IR');
+  }
 }
 
 // ──────────────────────────────────────────────
@@ -253,6 +315,12 @@ async function setView(view) {
   try {
     if (view === 'overview') {
       await Promise.all([loadTriage(), loadScans(), loadTargets()]);
+      const total = (state.triage.counts && state.triage.counts.total) || 0;
+      const lastMsg = state.terminalLogs[state.terminalLogs.length - 1];
+      if (!lastMsg || !lastMsg.text.includes('findings recorded')) {
+        state.terminalLogs.push({ text: `Previous state loaded (${total} findings recorded)`, ok: false });
+        state.terminalLogs.push({ text: 'Awaiting command', ok: false });
+      }
     } else if (view === 'findings') {
       await loadTriage();
     } else if (view === 'scans') {
@@ -272,17 +340,141 @@ async function setView(view) {
 }
 
 // ──────────────────────────────────────────────
+// 3D WIREFRAME TOPOGRAPHIC TERRAIN (HERO CANVAS)
+// ──────────────────────────────────────────────
+let terrainAnimId = null;
+
+function drawWireframeTerrain() {
+  const canvas = $('#terrain-canvas');
+  if (!canvas) return;
+  if (terrainAnimId) cancelAnimationFrame(terrainAnimId);
+
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const rect = canvas.getBoundingClientRect();
+  const W = Math.max(480, Math.floor(rect.width || 640));
+  const H = Math.max(240, Math.floor(rect.height || 268));
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.scale(dpr, dpr);
+
+  const peaks = [
+    { x: 0.68, z: 0.44, h: 1.05, r: 0.19, beacon: true },
+    { x: 0.42, z: 0.52, h: 0.62, r: 0.17, beacon: true },
+    { x: 0.86, z: 0.54, h: 0.54, r: 0.16, beacon: true },
+    { x: 0.20, z: 0.56, h: 0.36, r: 0.18, beacon: false },
+    { x: 0.56, z: 0.78, h: 0.42, r: 0.16, beacon: true },
+  ];
+
+  function elevation(nx, nz, phase) {
+    let e = 0;
+    for (let i = 0; i < peaks.length; i++) {
+      const p = peaks[i];
+      const dx = nx - p.x;
+      const dz = nz - p.z;
+      const d2 = (dx * dx + dz * dz) / (p.r * p.r);
+      e += p.h * Math.exp(-d2);
+    }
+    e += 0.045 * Math.sin(nx * 14 + phase) * Math.cos(nz * 10 - phase * 0.6);
+    return e;
+  }
+
+  function project(nx, nz, elev) {
+    const depth = 0.28 + nz * 0.72;
+    const px = W * (0.04 + nx * 0.96);
+    const baseY = H * (0.36 + nz * 0.66);
+    const py = baseY - elev * (H * 0.48) * depth;
+    return { x: px, y: py };
+  }
+
+  const cols = 46;
+  const rows = 26;
+  let phase = 0;
+  const hasRunning = state.scans.some((s) => s.status === 'running' || s.status === 'pending');
+
+  function frame() {
+    ctx.clearRect(0, 0, W, H);
+
+    const grid = [];
+    for (let r = 0; r <= rows; r++) {
+      const nz = r / rows;
+      const rowPts = [];
+      for (let c = 0; c <= cols; c++) {
+        const nx = c / cols;
+        const e = elevation(nx, nz, phase);
+        const pt = project(nx, nz, e);
+        rowPts.push({ x: pt.x, y: pt.y, e, nx, nz });
+      }
+      grid.push(rowPts);
+    }
+
+    // Painter's algorithm back-to-front so foreground hills cleanly occlude background lines
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const p00 = grid[r][c];
+        const p10 = grid[r][c + 1];
+        const p11 = grid[r + 1][c + 1];
+        const p01 = grid[r + 1][c];
+
+        const fadeLeft = Math.min(1, Math.max(0, (p00.nx - 0.02) / 0.25));
+        const elevBoost = Math.min(1, 0.22 + p00.e * 0.78);
+        const alpha = fadeLeft * elevBoost * 0.72;
+
+        ctx.beginPath();
+        ctx.moveTo(p00.x, p00.y);
+        ctx.lineTo(p10.x, p10.y);
+        ctx.lineTo(p11.x, p11.y);
+        ctx.lineTo(p01.x, p01.y);
+        ctx.closePath();
+
+        ctx.fillStyle = `rgba(5, 13, 8, ${0.92 * fadeLeft})`;
+        ctx.fill();
+
+        if (alpha > 0.03) {
+          ctx.strokeStyle = `rgba(62, 232, 122, ${alpha.toFixed(3)})`;
+          ctx.lineWidth = 0.9;
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Glowing peak beacon pins
+    for (let i = 0; i < peaks.length; i++) {
+      const pk = peaks[i];
+      if (!pk.beacon) continue;
+      const e = elevation(pk.x, pk.z, phase);
+      const base = project(pk.x, pk.z, e);
+      const stemH = 20 + (i === 0 ? 8 : 0);
+
+      ctx.beginPath();
+      ctx.moveTo(base.x, base.y);
+      ctx.lineTo(base.x, base.y - stemH);
+      ctx.strokeStyle = 'rgba(74, 222, 128, 0.75)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.save();
+      ctx.shadowColor = '#4ade80';
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = '#6ee7b7';
+      ctx.fillRect(base.x - 2.5, base.y - stemH - 5, 5, 5);
+      ctx.restore();
+    }
+
+    if (hasRunning) {
+      phase += 0.035;
+      terrainAnimId = requestAnimationFrame(frame);
+    }
+  }
+
+  frame();
+}
+
+// ──────────────────────────────────────────────
 // RENDER: SHELL
 // ──────────────────────────────────────────────
-const TITLES = {
-  overview: 'نمای کلی',
-  findings: 'یافته‌ها',
-  scans: 'اسکن‌های وب',
-  source: 'اسکن سورس‌کد',
-  targets: 'هدف‌ها',
-  assistant: 'دستیار',
-};
-
 function render() {
   document.querySelectorAll('.nav-item[data-view]').forEach((item) => {
     item.classList.toggle('active', item.dataset.view === state.view);
@@ -291,12 +483,14 @@ function render() {
   $('#page-title').textContent = t('title.' + state.view);
 
   const openCount = (state.triage.items || []).filter((item) => item.status === 'open').length;
-  $('#nav-findings-count').textContent = openCount.toLocaleString('fa-IR');
+  $('#nav-findings-count').textContent = fmtNum(openCount);
 
   const view = $('#view');
 
-  if (state.view === 'overview') view.innerHTML = renderOverview();
-  else if (state.view === 'findings') view.innerHTML = renderFindings();
+  if (state.view === 'overview') {
+    view.innerHTML = renderOverview();
+    requestAnimationFrame(drawWireframeTerrain);
+  } else if (state.view === 'findings') view.innerHTML = renderFindings();
   else if (state.view === 'scans') view.innerHTML = renderScans();
   else if (state.view === 'source') view.innerHTML = renderSource();
   else if (state.view === 'targets') view.innerHTML = renderTargets();
@@ -306,90 +500,102 @@ function render() {
 }
 
 // ──────────────────────────────────────────────
-// VIEW: OVERVIEW
+// VIEW: OVERVIEW (Cyber-Emerald Hero + Findings + Live Terminal)
 // ──────────────────────────────────────────────
 function renderOverview() {
   const items = state.triage.items || [];
   const counts = state.triage.counts || { total: 0, by_severity: {}, by_status: {} };
-  const bySeverity = counts.by_severity || {};
   const byStatus = counts.by_status || {};
   const validated = items.filter((item) => item.validation === 'validated').length;
   const total = counts.total || 0;
 
+  const sortedFindings = [...items].sort(
+    (a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity)
+  ).slice(0, 5);
+
   const cards = [
-    { label: 'یافته‌های باز', value: byStatus.open || 0, sub: 'در انتظار تریاژ' },
-    { label: 'کل یافته‌ها', value: total, sub: 'اسکن وب + سورس' },
-    { label: 'تأییدشده', value: validated, sub: 'validation=validated' },
-    { label: 'اسکن‌های وب', value: state.scans.length, sub: 'اجرا و تاریخچه' },
-    { label: 'اسکن‌های سورس', value: state.sourceScans.length, sub: 'قاعده‌ای، بدون API' },
-    { label: 'هدف‌ها', value: state.targets.length, sub: 'دامنه‌های مجاز' },
+    { label: currentLang() === 'en' ? 'Open findings' : 'یافته‌های باز', value: byStatus.open || 0, sub: currentLang() === 'en' ? 'Awaiting triage' : 'در انتظار تریاژ' },
+    { label: currentLang() === 'en' ? 'Total findings' : 'کل یافته‌ها', value: total, sub: currentLang() === 'en' ? 'Web + Source' : 'اسکن وب + سورس' },
+    { label: currentLang() === 'en' ? 'Validated' : 'تأییدشده', value: validated, sub: 'validation=validated' },
+    { label: currentLang() === 'en' ? 'Web scans' : 'اسکن‌های وب', value: state.scans.length, sub: currentLang() === 'en' ? 'Active & history' : 'اجرا و تاریخچه' },
+    { label: currentLang() === 'en' ? 'Source scans' : 'اسکن‌های سورس', value: state.sourceScans.length, sub: currentLang() === 'en' ? 'AST + 35 rules' : 'قاعده‌ای + AST' },
+    { label: currentLang() === 'en' ? 'Targets' : 'هدف‌ها', value: state.targets.length, sub: currentLang() === 'en' ? 'Scoped origins' : 'دامنه‌های مجاز' },
   ];
 
-  const bars = SEVERITIES.map((sev) => {
-    const value = bySeverity[sev] || 0;
-    const percent = total ? Math.min(100, (value / total) * 100) : 0;
-    const color = { critical: '#ef4444', high: '#f97316', medium: '#eab308', low: '#22c55e', info: '#64748b' }[sev];
-    return `
-      <div class="bar-row">
-        ${sevBadge(sev)}
-        <div class="bar-track"><div class="bar-fill" style="width:${percent}%;background:${color}"></div></div>
-        <div class="bar-value">${Number(value).toLocaleString('fa-IR')}</div>
-      </div>`;
-  }).join('');
-
-  const recent = [
-    ...state.scans.map((scan) => ({ ...scan, kind: 'وب' })),
-    ...state.sourceScans.map((scan) => ({ ...scan, kind: 'سورس' })),
-  ]
-    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
-    .slice(0, 6);
-
   return `
-    <div class="grid grid-3">
+    <section class="hero-card">
+      <div class="hero-content">
+        <div class="hero-eyebrow" dir="ltr">
+          <span class="status-dot"></span>
+          <span>${esc(t('hero.online'))}</span>
+        </div>
+        <h2 class="hero-title" dir="ltr">${esc(t('hero.ready'))}<span class="cursor-underscore">_</span></h2>
+        <p class="hero-sub">${esc(t('hero.sub'))}</p>
+        <div class="hero-controls">
+          <select id="hero-preset" class="hero-select" aria-label="Scan preset">
+            <option value="quick" ${state.heroPreset === 'quick' ? 'selected' : ''}>${esc(t('hero.quick'))}</option>
+            <option value="full" ${state.heroPreset === 'full' ? 'selected' : ''}>${esc(t('hero.full'))}</option>
+            <option value="source" ${state.heroPreset === 'source' ? 'selected' : ''}>${esc(t('hero.source'))}</option>
+          </select>
+          <button type="button" class="btn btn-neon" data-action="hero-start-scan">${esc(t('hero.start'))}</button>
+        </div>
+      </div>
+      <div class="hero-visual">
+        <canvas id="terrain-canvas"></canvas>
+      </div>
+    </section>
+
+    <section class="overview-grid">
+      <div class="panel-card">
+        <div class="panel-head">
+          <h3 class="panel-title">
+            <span class="panel-glyph">◈</span>
+            <span>${esc(t('panel.latest'))}</span>
+          </h3>
+          <a class="panel-action" href="#/findings">${esc(t('panel.viewAll'))}</a>
+        </div>
+        <div class="finding-list">
+          ${sortedFindings.length ? sortedFindings.map((item, idx) => `
+            <div class="finding-row" data-finding="${esc(item.finding_id)}">
+              <span class="finding-idx">${esc(String(idx + 1).padStart(2, '0'))}</span>
+              <div class="finding-meta">
+                <div class="finding-name">${esc(item.title)}</div>
+                <div class="finding-cat">${esc(item.category || 'security')}${item.cwe_id ? ` · ${esc(item.cwe_id)}` : ''}${item.location ? ` · ${esc(item.location)}` : ''}</div>
+              </div>
+              ${sevBadge(item.severity)}
+            </div>
+          `).join('') : `
+            <div class="empty">
+              ${currentLang() === 'en'
+                ? 'No findings recorded yet. Click "Start scan" above to launch an assessment.'
+                : 'هنوز یافته‌ای ثبت نشده است. از دکمه Start scan بالا اسکن جدید را آغاز کنید.'}
+            </div>
+          `}
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="panel-head">
+          <h3 class="panel-title" dir="ltr">
+            <span class="panel-glyph">&gt;_</span>
+            <span>${esc(t('panel.terminal'))}</span>
+          </h3>
+          <button type="button" class="panel-action" data-action="clear-terminal">${esc(t('panel.clear'))}</button>
+        </div>
+        <div class="terminal-body" id="live-terminal">
+          ${renderTerminalLines()}
+        </div>
+      </div>
+    </section>
+
+    <section class="grid grid-6">
       ${cards.map((card) => `
         <div class="stat">
           <div class="stat-label">${esc(card.label)}</div>
-          <div class="stat-value">${Number(card.value).toLocaleString('fa-IR')}</div>
+          <div class="stat-value">${fmtNum(card.value)}</div>
           <div class="stat-sub">${esc(card.sub)}</div>
         </div>`).join('')}
-    </div>
-
-    <div class="grid grid-2">
-      <div class="card">
-        <div class="card-head"><h2>توزیع شدت</h2></div>
-        <p class="card-note">درجه‌بندی بر پایه روبریك ثابت پروژه (بدون مدل زبانی).</p>
-        ${total ? bars : '<div class="empty">هنوز یافته‌ای ثبت نشده است.</div>'}
-      </div>
-
-      <div class="card">
-        <div class="card-head"><h2>اسکن‌های اخیر</h2></div>
-        ${recent.length ? `
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>نوع</th><th>شناسه</th><th>وضعیت</th><th>زمان</th></tr></thead>
-            <tbody>
-              ${recent.map((scan) => `
-                <tr>
-                  <td><span class="badge pill">${esc(scan.kind)}</span></td>
-                  <td class="mono">${esc(shortId(scan.id))}</td>
-                  <td>${statusPill(scan.status)}</td>
-                  <td class="cell-sub">${esc(fmtDate(scan.started_at || scan.created_at))}</td>
-                </tr>`).join('')}
-            </tbody>
-          </table>
-        </div>` : '<div class="empty">هنوز اسکنی ثبت نشده است.</div>'}
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-head"><h2>شروع سریع</h2></div>
-      <p class="card-note">از منوی کنار یکی را انتخاب کنید. برای اسکن نیازی به هیچ کلید API نیست.</p>
-      <div class="modal-actions">
-        <a class="btn btn-primary" href="#/source">اسکن سورس‌کد</a>
-        <a class="btn btn-ghost" href="#/scans">اسکن وب جدید</a>
-        <a class="btn btn-ghost" href="#/findings">مرور یافته‌ها</a>
-      </div>
-    </div>
+    </section>
   `;
 }
 
@@ -448,24 +654,24 @@ function renderFindings() {
   return `
     <div class="card">
       <div class="row">
-        <div class="shrink" style="flex:1 1 150px">
-          <label for="filter-severity">شدت</label>
-          <select id="filter-severity" data-filter="severity">${options(sevMap(), filters.severity, 'همه شدت‌ها')}</select>
+        <div class="shrink" style="flex:1 1 140px">
+          <label for="filter-severity">${esc(t('th.severity'))}</label>
+          <select id="filter-severity" data-filter="severity">${options(sevMap(), filters.severity, 'All severities')}</select>
         </div>
-        <div class="shrink" style="flex:1 1 150px">
-          <label for="filter-status">وضعیت</label>
-          <select id="filter-status" data-filter="status">${options(statusMap(), filters.status, 'همه وضعیت‌ها')}</select>
+        <div class="shrink" style="flex:1 1 140px">
+          <label for="filter-status">${esc(t('th.status'))}</label>
+          <select id="filter-status" data-filter="status">${options(statusMap(), filters.status, 'All statuses')}</select>
         </div>
-        <div class="shrink" style="flex:1 1 150px">
-          <label for="filter-validation">اعتبارسنجی</label>
-          <select id="filter-validation" data-filter="validation">${options(VALID_FA, filters.validation, 'همه')}</select>
+        <div class="shrink" style="flex:1 1 140px">
+          <label for="filter-validation">${esc(t('th.validation'))}</label>
+          <select id="filter-validation" data-filter="validation">${options(VALID_FA, filters.validation, 'All')}</select>
         </div>
         <div class="shrink" style="flex:2 1 240px">
-          <label for="findings-search">${t('th.title')}</label>
+          <label for="findings-search">${esc(t('th.title'))}</label>
           <input id="findings-search" class="input" type="search" value="${esc(filters.query || '')}" placeholder="${esc(t('findings.search'))}" autocomplete="off" />
         </div>
         <div class="shrink">
-          <label for="filter-sort">${t('th.severity')}</label>
+          <label for="filter-sort">${esc(t('th.severity'))}</label>
           <select id="filter-sort" data-filter="sort">
             <option value="severity" ${filters.sort === 'severity' ? 'selected' : ''}>${esc(t('sort.severity'))}</option>
             <option value="newest" ${filters.sort === 'newest' ? 'selected' : ''}>${esc(t('sort.newest'))}</option>
@@ -479,29 +685,30 @@ function renderFindings() {
 
       ${filters.scanId ? `
         <p class="card-note" style="margin-top:10px">
-          فیلتر روی اسکن <span class="mono">${esc(shortId(filters.scanId))}</span> —
-          <button type="button" class="btn btn-ghost btn-sm" data-action="clear-scan-filter">حذف فیلتر اسکن</button>
+          Scan filter <span class="mono">${esc(shortId(filters.scanId))}</span> —
+          <button type="button" class="btn btn-ghost btn-sm" data-action="clear-scan-filter">Clear filter</button>
         </p>` : ''}
 
-      <div class="table-wrap" style="margin-top:12px">
+      <div class="table-wrap" style="margin-top:14px">
         ${items.length ? `
         <table>
           <thead>
-            <tr><th>${t('th.title')}</th><th>${t('th.severity')}</th><th>${t('th.validation')}</th><th>${t('th.status')}</th><th>${t('th.location')}</th><th></th></tr>
+            <tr><th>#</th><th>${t('th.title')}</th><th>${t('th.severity')}</th><th>${t('th.validation')}</th><th>${t('th.status')}</th><th>${t('th.location')}</th><th></th></tr>
           </thead>
           <tbody>
-            ${items.map((item) => `
+            ${items.map((item, idx) => `
               <tr class="clickable" data-finding="${esc(item.finding_id)}">
+                <td class="mono cell-sub">${esc(String(idx + 1).padStart(2, '0'))}</td>
                 <td>
                   <div class="cell-title">${esc(item.title)}</div>
-                  <div class="cell-sub">${esc(item.category || '')}${item.cwe_id ? ` · ${esc(item.cwe_id)}` : ''}</div>
+                  <div class="cell-sub mono">${esc(item.category || '')}${item.cwe_id ? ` · ${esc(item.cwe_id)}` : ''}</div>
                 </td>
                 <td>${sevBadge(item.severity)}</td>
                 <td><span class="badge ${item.validation === 'validated' ? 'pill-ok' : item.validation === 'rejected' ? 'pill-danger' : 'pill'}">${esc(VALID_FA[item.validation] || item.validation)}</span></td>
                 <td>${triagePill(item.status)}</td>
                 <td class="mono cell-sub">${esc(item.location || '—')}</td>
                 <td>
-                  <button type="button" class="btn btn-ghost btn-sm" data-action="copy-finding" data-id="${esc(item.finding_id)}">کپی برای ایجنت</button>
+                  <button type="button" class="btn btn-ghost btn-sm" data-action="copy-finding" data-id="${esc(item.finding_id)}">Copy PoC</button>
                 </td>
               </tr>`).join('')}
           </tbody>
@@ -520,20 +727,22 @@ function renderScans() {
         `<option value="${esc(target.id)}">${esc(target.name)} — ${esc(target.base_url)}</option>`).join('')
     : '<option value="">ابتدا یک هدف بسازید</option>';
 
+  const defaultProfile = state.heroPreset === 'full' ? 'lab-active' : 'safe';
+
   return `
     <div class="card">
-      <div class="card-head"><h2>اسکن وب جدید</h2></div>
+      <div class="card-head"><h2>اسکن وب جدید / Launch Web Scan</h2></div>
       <div class="alert">
         ⚠️ اسکن فعال فقط روی هدفی مجاز است که مالک آن هستید یا مجوز تست آن را دارید.
         بدون نام تأییدکننده و تیک تأیید، اسکن شروع نمی‌شود.
       </div>
       <div class="row">
-        <div><label for="web-target">هدف</label><select id="web-target">${targetOptions}</select></div>
-        <div><label for="web-profile">پروفایل</label>
+        <div><label for="web-target">هدف (Target)</label><select id="web-target">${targetOptions}</select></div>
+        <div><label for="web-profile">پروفایل (Profile)</label>
           <select id="web-profile">
-            <option value="safe">safe — فقط پسیو (پیش‌فرض)</option>
+            <option value="safe" ${defaultProfile === 'safe' ? 'selected' : ''}>safe — فقط پسیو (Quick)</option>
             <option value="assessment">assessment — تحلیل بدون تست فعال</option>
-            <option value="lab-active">lab-active — با تست‌های فعال</option>
+            <option value="lab-active" ${defaultProfile === 'lab-active' ? 'selected' : ''}>lab-active — با تست‌های فعال پنتست</option>
           </select>
         </div>
         <div><label for="web-authorized">نام تأییدکننده مجوز</label>
@@ -543,7 +752,7 @@ function renderScans() {
           <label class="check"><input type="checkbox" id="web-confirmed" /> تأیید می‌کنم مجوز تست را دارم</label>
         </div>
         <div class="shrink">
-          <button type="button" class="btn btn-primary" data-action="start-web-scan">شروع اسکن</button>
+          <button type="button" class="btn btn-neon" data-action="start-web-scan">▷ Start scan</button>
         </div>
       </div>
       <p class="card-note" style="margin-top:10px">
@@ -585,9 +794,9 @@ function renderWebScanList() {
                 <td>${statusPill(scan.status)}${scan.error_message ? `<div class="cell-sub">${esc(String(scan.error_message).slice(0, 80))}</div>` : ''}</td>
                 <td class="cell-sub">${esc(fmtDate(scan.started_at || scan.created_at))}</td>
                 <td>
-                  <button type="button" class="btn btn-ghost btn-sm" data-action="show-scan-findings" data-id="${esc(scan.id)}">یافته‌ها</button>
-                  ${scan.status === 'completed' ? `<button type="button" class="btn btn-ghost btn-sm" data-action="export-scan" data-id="${esc(scan.id)}" data-format="html" title="گزارش HTML">گزارش</button><button type="button" class="btn btn-ghost btn-sm" data-action="export-scan" data-id="${esc(scan.id)}" data-format="sarif" title="SARIF / JSON">SARIF</button>` : ''}
-                  ${active ? `<button type="button" class="btn btn-danger btn-sm" data-action="cancel-scan" data-id="${esc(scan.id)}">لغو</button>` : ''}
+                  <button type="button" class="btn btn-ghost btn-sm" data-action="show-scan-findings" data-id="${esc(scan.id)}">${esc(t('btn.findings'))}</button>
+                  ${scan.status === 'completed' ? `<button type="button" class="btn btn-ghost btn-sm" data-action="export-scan" data-id="${esc(scan.id)}" data-format="html" title="HTML Report">HTML</button><button type="button" class="btn btn-ghost btn-sm" data-action="export-scan" data-id="${esc(scan.id)}" data-format="sarif" title="SARIF 2.1.0">SARIF</button>` : ''}
+                  ${active ? `<button type="button" class="btn btn-danger btn-sm" data-action="cancel-scan" data-id="${esc(scan.id)}">${esc(t('btn.cancel'))}</button>` : ''}
                 </td>
               </tr>`;
           }).join('')}
@@ -603,38 +812,33 @@ function renderWebScanList() {
 function renderSource() {
   const rules = state.rules || { count: 0, languages: [], rules: [] };
   const languages = (rules.languages || []).join(' · ');
-
   const detail = state.sourceDetail ? renderSourceDetail() : '';
 
   return `
     <div class="card">
-      <div class="card-head"><h2>اسکن سورس‌کد جدید</h2></div>
+      <div class="card-head"><h2>اسکن سورس‌کد جدید / Source Audit</h2></div>
       <p class="card-note">
-        ${Number(rules.count || 0).toLocaleString('fa-IR')} قاعده ثابت روی ${esc(languages || 'چند زبان')} —
+        ${fmtNum(rules.count || 0)} قاعده ثابت + تحلیل AST روی ${esc(languages || 'Python · JS/TS · PHP · Java · Go')} —
         کد فقط خوانده می‌شود و هرگز اجرا نمی‌شود.
       </p>
       <div class="row">
         <div style="flex:1 1 300px">
-          <label for="source-path">مسیر پروژه (داخل محیط اجرای بک‌اند)</label>
-          <input id="source-path" class="input mono" dir="ltr" placeholder="/app  یا  H:\\projects\\my-app" />
+          <label for="source-path">مسیر پروژه (Project path)</label>
+          <input id="source-path" class="input mono" dir="ltr" placeholder="/app  یا  C:\\projects\\my-app" />
         </div>
         <div><label for="source-authorized">نام تأییدکننده مجوز</label>
           <input id="source-authorized" class="input" placeholder="مثلاً: tester" />
         </div>
         <div><label for="source-max-files">سقف فایل‌ها</label>
-          <input id="source-max-files" class="input" type="number" value="2000" min="1" max="2000" />
+          <input id="source-max-files" class="input mono" type="number" value="2000" min="1" max="2000" />
         </div>
         <div class="shrink">
           <label class="check"><input type="checkbox" id="source-confirmed" /> مجوز اسکن این مسیر را دارم</label>
         </div>
         <div class="shrink">
-          <button type="button" class="btn btn-primary" data-action="start-source-scan">شروع اسکن</button>
+          <button type="button" class="btn btn-neon" data-action="start-source-scan">▷ Start scan</button>
         </div>
       </div>
-      <p class="card-note" style="margin-top:10px">
-        اگر بک‌اند داخل Docker اجرا می‌شود، فایل‌ها باید داخل کانتینر قابل دسترسی باشند
-        (مثلاً یک volume در <code>docker-compose.yml</code> مانت کنید).
-      </p>
     </div>
 
     ${detail}
@@ -654,7 +858,7 @@ function renderSourceList() {
   return `
     <div class="table-wrap">
       <table>
-        <thead><tr><th>شناسه</th><th>مسیر</th><th>وضعیت</th><th>یافته</th><th>شروع</th><th></th></tr></thead>
+        <thead><tr><th>${t('th.id')}</th><th>Path</th><th>${t('th.status')}</th><th>Findings</th><th>${t('th.started')}</th><th></th></tr></thead>
         <tbody>
           ${state.sourceScans.map((scan) => {
             const source = (scan.config || {}).source || {};
@@ -665,11 +869,12 @@ function renderSourceList() {
                 <td class="mono">${esc(shortId(scan.id))}</td>
                 <td class="mono cell-sub">${esc(path)}</td>
                 <td>${statusPill(scan.status)}</td>
-                <td>${source.findings === undefined ? '—' : Number(source.findings).toLocaleString('fa-IR')}</td>
+                <td class="mono">${source.findings === undefined ? '—' : fmtNum(source.findings)}</td>
                 <td class="cell-sub">${esc(fmtDate(scan.started_at || scan.created_at))}</td>
                 <td>
-                  <button type="button" class="btn btn-ghost btn-sm" data-action="open-source-scan" data-id="${esc(scan.id)}">جزئیات</button>
-                  ${active ? `<button type="button" class="btn btn-danger btn-sm" data-action="cancel-scan" data-id="${esc(scan.id)}">لغو</button>` : ''}
+                  <button type="button" class="btn btn-ghost btn-sm" data-action="open-source-scan" data-id="${esc(scan.id)}">Details</button>
+                  ${scan.status === 'completed' ? `<button type="button" class="btn btn-ghost btn-sm" data-action="export-scan" data-id="${esc(scan.id)}" data-format="sarif">SARIF</button>` : ''}
+                  ${active ? `<button type="button" class="btn btn-danger btn-sm" data-action="cancel-scan" data-id="${esc(scan.id)}">${esc(t('btn.cancel'))}</button>` : ''}
                 </td>
               </tr>`;
           }).join('')}
@@ -688,13 +893,13 @@ function renderSourceDetail() {
     <div class="card">
       <div class="card-head">
         <h2>جزئیات اسکن سورس <span class="mono">${esc(shortId(detail.scan && detail.scan.id))}</span></h2>
-        <button type="button" class="btn btn-ghost btn-sm" data-action="close-source-detail">بستن</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="close-source-detail">✕</button>
       </div>
 
       <div class="grid grid-3" style="margin-bottom:12px">
-        <div class="stat"><div class="stat-label">فایل‌های بررسی‌شده</div><div class="stat-value">${Number(source.files_scanned || 0).toLocaleString('fa-IR')}</div></div>
-        <div class="stat"><div class="stat-label">خطوط بررسی‌شده</div><div class="stat-value">${Number(source.lines_scanned || 0).toLocaleString('fa-IR')}</div></div>
-        <div class="stat"><div class="stat-label">یافته‌ها</div><div class="stat-value">${Number(source.findings || 0).toLocaleString('fa-IR')}</div></div>
+        <div class="stat"><div class="stat-label">Files scanned</div><div class="stat-value">${fmtNum(source.files_scanned || 0)}</div></div>
+        <div class="stat"><div class="stat-label">Lines scanned</div><div class="stat-value">${fmtNum(source.lines_scanned || 0)}</div></div>
+        <div class="stat"><div class="stat-label">Findings</div><div class="stat-value">${fmtNum(source.findings || 0)}</div></div>
       </div>
 
       ${source.limited ? '<div class="alert">اسکن به سقف تعیین‌شده رسید؛ پوشش کامل نیست.</div>' : ''}
@@ -702,7 +907,7 @@ function renderSourceDetail() {
       ${findings.length ? `
         <div class="table-wrap">
           <table>
-            <thead><tr><th>عنوان</th><th>شدت</th><th>دسته</th><th>محل</th></tr></thead>
+            <thead><tr><th>${t('th.title')}</th><th>${t('th.severity')}</th><th>Category</th><th>${t('th.location')}</th></tr></thead>
             <tbody>
               ${findings.map((item) => `
                 <tr class="clickable" data-finding="${esc(item.id)}">
@@ -711,7 +916,7 @@ function renderSourceDetail() {
                     <div class="cell-sub">${esc(item.evidence_summary || '')}</div>
                   </td>
                   <td>${sevBadge(item.severity)}</td>
-                  <td class="cell-sub">${esc(item.category || '')}${item.cwe_id ? ` · ${esc(item.cwe_id)}` : ''}</td>
+                  <td class="cell-sub mono">${esc(item.category || '')}${item.cwe_id ? ` · ${esc(item.cwe_id)}` : ''}</td>
                   <td class="mono cell-sub">${esc(item.location || '—')}</td>
                 </tr>`).join('')}
             </tbody>
@@ -727,16 +932,16 @@ function renderSourceDetail() {
 function renderTargets() {
   return `
     <div class="card">
-      <div class="card-head"><h2>هدف وب جدید</h2></div>
+      <div class="card-head"><h2>هدف وب جدید / Add Target</h2></div>
       <div class="row">
-        <div><label for="target-name">نام</label><input id="target-name" class="input" placeholder="my-app" /></div>
-        <div style="flex:1 1 260px"><label for="target-url">آدرس پایه</label><input id="target-url" class="input mono" dir="ltr" placeholder="http://localhost:18080" /></div>
-        <div style="flex:1 1 220px"><label for="target-prefix">مسیرهای مجاز (با کاما)</label><input id="target-prefix" class="input mono" dir="ltr" placeholder="/" /></div>
-        <div class="shrink"><label class="check"><input type="checkbox" id="target-subdomains" /> زیردامنه‌ها مجاز</label></div>
-        <div class="shrink"><button type="button" class="btn btn-primary" data-action="create-target">افزودن</button></div>
+        <div><label for="target-name">Name</label><input id="target-name" class="input" placeholder="my-app" /></div>
+        <div style="flex:1 1 260px"><label for="target-url">Base URL</label><input id="target-url" class="input mono" dir="ltr" placeholder="http://localhost:18080" /></div>
+        <div style="flex:1 1 220px"><label for="target-prefix">Allowed path prefixes</label><input id="target-prefix" class="input mono" dir="ltr" placeholder="/" /></div>
+        <div class="shrink"><label class="check"><input type="checkbox" id="target-subdomains" /> Allow subdomains</label></div>
+        <div class="shrink"><button type="button" class="btn btn-primary" data-action="create-target">+ Add target</button></div>
       </div>
       <p class="card-note" style="margin-top:10px">
-        دامنه هدف و مسیرهای مجاز در <code>ScopeGuard</code> استفاده می‌شوند؛ درخواست بیرون از این محدوده ارسال نمی‌شود.
+        دامنه هدف و مسیرهای مجاز در <code>ScopeGuard</code> اعتبارسنجی می‌شوند؛ هیچ درخواستی بیرون از این محدوده ارسال نمی‌شود.
       </p>
     </div>
 
@@ -745,7 +950,7 @@ function renderTargets() {
       ${state.targets.length ? `
         <div class="table-wrap">
           <table>
-            <thead><tr><th>نام</th><th>آدرس</th><th>محدوده</th><th>ایجاد</th><th></th></tr></thead>
+            <thead><tr><th>Name</th><th>Base URL</th><th>Scope</th><th>Created</th><th></th></tr></thead>
             <tbody>
               ${state.targets.map((target) => {
                 const scope = target.scope_config || {};
@@ -757,7 +962,7 @@ function renderTargets() {
                     <td class="mono cell-sub">${esc(target.base_url)}</td>
                     <td class="mono cell-sub">${esc(prefixes)}</td>
                     <td class="cell-sub">${esc(fmtDate(target.created_at))}</td>
-                    <td><button type="button" class="btn btn-danger btn-sm" data-action="delete-target" data-id="${esc(target.id)}">حذف</button></td>
+                    <td><button type="button" class="btn btn-danger btn-sm" data-action="delete-target" data-id="${esc(target.id)}">Delete</button></td>
                   </tr>`;
               }).join('')}
             </tbody>
@@ -767,9 +972,8 @@ function renderTargets() {
   `;
 }
 
-
 // ──────────────────────────────────────────────
-// VIEW: ASSISTANT (فاز ۶ — قاعده‌ای، بدون API)
+// VIEW: ASSISTANT
 // ──────────────────────────────────────────────
 async function loadSuggestions() {
   if (state.chat.suggestions.length) return;
@@ -808,15 +1012,14 @@ function renderAssistant() {
 
   return `
     <div class="card">
-      <div class="card-head"><h2>دستیار ShadowScanner</h2></div>
+      <div class="card-head"><h2>ShadowScanner Assistant</h2></div>
       <p class="card-note">
-        پاسخ‌ها از داده‌های واقعی دیتابیس ساخته می‌شوند؛ هیچ مدل زبانی یا کلید API در کار نیست.
-        دستیار فقط می‌خواند و وضعیتی را تغییر نمی‌دهد.
+        پاسخ‌ها از داده‌های واقعی دیتابیس ساخته می‌شوند؛ دستیار فقط می‌خواند و وضعیتی را تغییر نمی‌دهد.
       </p>
 
       <div class="chat-log" id="chat-log">
         ${messages.length ? messages.map(bubble).join('') : `
-          <div class="chat-msg bot">سلام! من دستیار محلی هستم. مثلاً بپرسید: «یافته‌های بحرانی چیست؟»</div>`}
+          <div class="chat-msg bot">سلام! من دستیار محلی ShadowScanner هستم. مثلاً بپرسید: «یافته‌های بحرانی چیست؟»</div>`}
       </div>
 
       ${suggestions.length ? `
@@ -827,12 +1030,9 @@ function renderAssistant() {
 
       <div class="chat-input-row">
         <textarea id="chat-input" placeholder="سؤال خود را بنویسید… (Enter برای ارسال)"></textarea>
-        <button type="button" class="btn btn-primary" data-action="ask-assistant" ${state.chat.pending ? 'disabled' : ''}>ارسال</button>
-        <button type="button" class="btn btn-ghost" data-action="clear-chat" title="پاک کردن گفتگو">پاک‌کردن</button>
+        <button type="button" class="btn btn-primary" data-action="ask-assistant" ${state.chat.pending ? 'disabled' : ''}>Send</button>
+        <button type="button" class="btn btn-ghost" data-action="clear-chat" title="پاک کردن گفتگو">Clear</button>
       </div>
-      <p class="chat-note">
-        نمونه‌ها: «چند یافته باز دارم؟» · «سکرت‌ها را نشان بده» · «راه اصلاح بده» · «آخرین اسکن‌های سورس» · «چطور اسکن شروع کنم؟»
-      </p>
     </div>
   `;
 }
@@ -844,7 +1044,6 @@ function scrollChat() {
 
 async function askAssistant(text) {
   const question = String(text || '').trim();
-
   if (!question || state.chat.pending) return;
 
   state.chat.pending = true;
@@ -857,14 +1056,12 @@ async function askAssistant(text) {
       method: 'POST',
       body: JSON.stringify({ question }),
     });
-
     state.chat.messages.push({
       role: 'bot',
       text: reply.text || '',
       items: reply.items || [],
       links: reply.links || [],
     });
-
     if (Array.isArray(reply.suggestions) && reply.suggestions.length) {
       state.chat.suggestions = reply.suggestions;
     }
@@ -874,44 +1071,31 @@ async function askAssistant(text) {
     state.chat.pending = false;
     render();
     scrollChat();
+    const input = $('#chat-input');
+    if (input) input.focus();
   }
 }
 
 // ──────────────────────────────────────────────
-// FINDING MODAL
+// MODAL: FINDING DETAIL + TRIAGE
 // ──────────────────────────────────────────────
 async function openFinding(findingId) {
-  if (!findingId || state.busy) return;
-  state.busy = true;
+  if (!findingId) return;
+  state.modal = { findingId, loading: true, detail: null, triage: null };
+  renderModal();
 
   try {
     const [detail, triage] = await Promise.all([
       api(`/api/findings/${encodeURIComponent(findingId)}`),
       api(`/api/triage/${encodeURIComponent(findingId)}`),
     ]);
-    state.modal = { findingId, detail, triage };
-    renderModal();
+    state.modal = { findingId, loading: false, detail, triage };
   } catch (error) {
+    state.modal = null;
     flash(error.message);
-  } finally {
-    state.busy = false;
   }
-}
 
-function renderEvidence() {
-  const detail = (state.modal && state.modal.detail) || {};
-  const evidences = detail.evidences || [];
-
-  if (!evidences.length) return '<p class="cell-sub">شاهدی ثبت نشده است.</p>';
-
-  return evidences.map((item) => `
-    <div style="margin-bottom:12px">
-      <div class="cell-title">${esc(item.title || item.ev_type)} <span class="badge pill">${esc(item.ev_type)}</span></div>
-      ${item.request_data ? `<pre>${esc(item.request_data)}</pre>` : ''}
-      ${item.response_data ? `<pre>${esc(item.response_data)}</pre>` : ''}
-      ${item.raw_data ? `<pre>${esc(item.raw_data)}</pre>` : ''}
-      ${item.payload ? `<div class="cell-sub">payload: <span class="mono">${esc(String(item.payload).slice(0, 200))}</span></div>` : ''}
-    </div>`).join('');
+  renderModal();
 }
 
 function renderModal() {
@@ -924,58 +1108,89 @@ function renderModal() {
     return;
   }
 
-  const detail = state.modal.detail || {};
-  const triage = state.modal.triage || {};
+  if (state.modal.loading) {
+    modal.hidden = false;
+    body.innerHTML = '<div class="loading">در حال خواندن جزئیات یافته…</div>';
+    return;
+  }
 
+  const detail = state.modal.detail || {};
+  const triage = state.modal.triage || { status: 'open', validation: 'uncertain', note: '' };
   $('#modal-title').textContent = detail.title || 'جزئیات یافته';
 
+  const renderEvidence = () => {
+    const list = detail.evidences || [];
+    if (!list.length) return '<div class="empty">شاهد جداگانه‌ای ثبت نشده است.</div>';
+
+    return list.map((ev) => {
+      const blocks = [
+        ev.raw_data ? `<pre class="mono">${esc(ev.raw_data)}</pre>` : '',
+        ev.request_data ? `<pre class="mono">${esc(ev.request_data)}</pre>` : '',
+        ev.response_data ? `<pre class="mono">${esc(ev.response_data)}</pre>` : '',
+        ev.payload && !ev.raw_data ? `<pre class="mono">${esc(ev.payload)}</pre>` : '',
+      ].filter(Boolean).join('');
+
+      return `
+        <div class="card" style="margin-bottom:10px; padding:14px">
+          <div class="card-head">
+            <h3>${esc(ev.title || ev.ev_type || 'Evidence')}</h3>
+            <span class="badge pill">${esc(ev.ev_type || '')}</span>
+          </div>
+          ${blocks || '<div class="cell-sub">(بدون داده متنی)</div>'}
+        </div>`;
+    }).join('');
+  };
+
   const action = (status, label, cls) => `
-    <button type="button" class="btn ${cls} btn-sm" data-action="triage-status" data-status="${status}"
-      ${triage.status === status ? 'disabled' : ''}>${label}</button>`;
+    <button type="button" class="btn ${cls} btn-sm"
+      data-action="triage-status" data-status="${esc(status)}"
+      ${triage.status === status ? 'disabled' : ''}>${esc(label)}</button>`;
 
   body.innerHTML = `
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+    <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px">
       ${sevBadge(detail.severity)}
-      <span class="badge pill">${esc(detail.cwe_id || '—')}</span>
-      <span class="badge pill">${esc(detail.category || '—')}</span>
-      <span class="badge pill">اطمینان: ${esc(detail.confidence || '—')}</span>
-      ${detail.is_exploited ? '<span class="badge pill-danger">استثمارشده (اجرا شده)</span>' : '<span class="badge pill">PoC اجرا نشده</span>'}
+      ${triagePill(triage.status)}
+      ${detail.cwe_id ? `<span class="badge pill">${esc(detail.cwe_id)}</span>` : ''}
+      ${detail.category ? `<span class="badge pill">${esc(detail.category)}</span>` : ''}
+      ${detail.confidence ? `<span class="badge pill">confidence: ${esc(detail.confidence)}</span>` : ''}
+      ${detail.cvss_score ? `<span class="badge pill">CVSS ${esc(detail.cvss_score)}</span>` : ''}
     </div>
 
-    <p class="mono cell-sub">${esc(detail.location || '—')}${detail.parameter ? ` · پارامتر: ${esc(detail.parameter)}` : ''}</p>
+    ${detail.location ? `<p class="mono cell-sub">${esc(detail.http_method ? detail.http_method + ' ' : '')}${esc(detail.location)}${detail.parameter ? `  (param: ${esc(detail.parameter)})` : ''}</p>` : ''}
 
-    <p>${esc(detail.description || '')}</p>
+    <h3>Description</h3>
+    <p>${esc(detail.description || '—')}</p>
 
-    <h3>اثر (Impact)</h3>
+    <h3>Impact</h3>
     <p>${esc(detail.impact || '—')}</p>
 
-    <h3>راه اصلاح (Remediation)</h3>
+    <h3>Remediation</h3>
     <p>${esc(detail.remediation || '—')}</p>
 
-    ${detail.evidence_summary ? `<h3>خلاصه شاهد</h3><p class="cell-sub">${esc(detail.evidence_summary)}</p>` : ''}
+    ${detail.evidence_summary ? `<h3>Summary</h3><p class="cell-sub">${esc(detail.evidence_summary)}</p>` : ''}
 
-    <h3>شواهد</h3>
+    <h3>Evidence &amp; PoC</h3>
     ${renderEvidence()}
 
-    <h3>تری‌اژ</h3>
+    <h3>Triage</h3>
     <div class="row" style="margin-bottom:10px">
-      <div><label for="triage-validation">اعتبارسنجی</label>
+      <div><label for="triage-validation">Validation</label>
         <select id="triage-validation">
-          <option value="uncertain" ${triage.validation === 'uncertain' ? 'selected' : ''}>نامشخص</option>
-          <option value="validated" ${triage.validation === 'validated' ? 'selected' : ''}>تأییدشده</option>
-          <option value="rejected" ${triage.validation === 'rejected' ? 'selected' : ''}>ردشده</option>
+          <option value="uncertain" ${triage.validation === 'uncertain' ? 'selected' : ''}>نامشخص (Uncertain)</option>
+          <option value="validated" ${triage.validation === 'validated' ? 'selected' : ''}>تأییدشده (Validated)</option>
+          <option value="rejected" ${triage.validation === 'rejected' ? 'selected' : ''}>ردشده (Rejected)</option>
         </select>
       </div>
     </div>
-    <label for="triage-note">یادداشت</label>
-    <textarea id="triage-note" placeholder="مثلاً: مرز مجوز بررسی شد…">${esc(triage.note || '')}</textarea>
+    <label for="triage-note">Note</label>
+    <textarea id="triage-note" placeholder="یادداشت تریاژ…">${esc(triage.note || '')}</textarea>
 
     <div class="modal-actions">
-      ${action('open', 'بازگشایی', 'btn-ghost')}
-      ${action('resolved', 'حل‌شده', 'btn-primary')}
-      ${action('dismissed', 'ردشده', 'btn-ghost')}
-      <button type="button" class="btn btn-ghost btn-sm" data-action="save-triage">ذخیره یادداشت و اعتبارسنجی</button>
-      <button type="button" class="btn btn-ghost btn-sm" data-action="copy-finding" data-id="${esc(state.modal.findingId)}">کپی برای ایجنت</button>
+      ${action('open', 'Open', 'btn-ghost')}
+      ${action('resolved', 'Resolved ✓', 'btn-primary')}
+      ${action('dismissed', 'Dismissed', 'btn-ghost')}
+      <button type="button" class="btn btn-ghost btn-sm" data-action="save-triage">Save note</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-action="copy-finding" data-id="${esc(state.modal.findingId)}">Copy for Agent</button>
     </div>
   `;
 
@@ -1007,14 +1222,14 @@ function findingForAgent(item, detail) {
 async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text);
-    toast('در کلیپ‌بورد کپی شد');
+    toast('Copied to clipboard');
   } catch (_) {
     const area = document.createElement('textarea');
     area.value = text;
     document.body.appendChild(area);
     area.select();
-    try { document.execCommand('copy'); toast('در کلیپ‌بورد کپی شد'); }
-    catch (error) { flash('کپی ناموفق بود؛ متن را دستی بردارید.'); }
+    try { document.execCommand('copy'); toast('Copied to clipboard'); }
+    catch (_err) { flash('کپی ناموفق بود؛ متن را دستی بردارید.'); }
     document.body.removeChild(area);
   }
 }
@@ -1024,7 +1239,34 @@ async function handleAction(action, element) {
 
   try {
     if (action === 'refresh') {
+      logTerminal('Refreshing workspace state...');
       await setView(state.view);
+      return;
+    }
+
+    if (action === 'hero-start-scan') {
+      const presetEl = $('#hero-preset');
+      const preset = presetEl ? presetEl.value : 'quick';
+      state.heroPreset = preset;
+      logTerminal(`Selected preset: ${preset} scan`);
+      if (preset === 'source') {
+        window.location.hash = '#/source';
+      } else {
+        window.location.hash = '#/scans';
+      }
+      return;
+    }
+
+    if (action === 'clear-terminal') {
+      state.terminalLogs = [{ text: 'Terminal cleared. Awaiting command', ok: false }];
+      const box = $('#live-terminal');
+      if (box) box.innerHTML = renderTerminalLines();
+      return;
+    }
+
+    if (action === 'toggle-key-panel') {
+      const pop = $('#key-popover');
+      if (pop) pop.hidden = !pop.hidden;
       return;
     }
 
@@ -1045,16 +1287,12 @@ async function handleAction(action, element) {
       return;
     }
 
-    if (action === 'title-noop') return;
-
     if (action === 'copy-finding') {
       const id = element.dataset.id;
-
       if (state.modal && state.modal.findingId === id) {
         await copyText(findingForAgent(state.modal.triage || {}, state.modal.detail || {}));
         return;
       }
-
       const [detail, triage] = await Promise.all([
         api(`/api/findings/${encodeURIComponent(id)}`),
         api(`/api/triage/${encodeURIComponent(id)}`),
@@ -1074,7 +1312,7 @@ async function handleAction(action, element) {
       state.modal.triage = await api(`/api/triage/${encodeURIComponent(state.modal.findingId)}`);
       renderModal();
       render();
-      toast(`وضعیت → ${statusLabel(status) || status}`);
+      toast(`Status → ${statusLabel(status) || status}`);
       state.busy = false;
       return;
     }
@@ -1091,7 +1329,7 @@ async function handleAction(action, element) {
       state.modal.triage = await api(`/api/triage/${encodeURIComponent(state.modal.findingId)}`);
       renderModal();
       render();
-      toast('ذخیره شد');
+      toast('Triage saved');
       state.busy = false;
       return;
     }
@@ -1125,7 +1363,9 @@ async function handleAction(action, element) {
     if (action === 'save-api-key') {
       const input = $('#api-key-input');
       try { localStorage.setItem(API_KEY_STORAGE, (input ? input.value : '').trim()); } catch (_) { /* noop */ }
-      toast('API key ذخیره شد');
+      const pop = $('#key-popover');
+      if (pop) pop.hidden = true;
+      toast('API key saved');
       await setView(state.view);
       return;
     }
@@ -1134,7 +1374,7 @@ async function handleAction(action, element) {
       try { localStorage.removeItem(API_KEY_STORAGE); } catch (_) { /* noop */ }
       const input = $('#api-key-input');
       if (input) input.value = '';
-      toast('API key پاک شد');
+      toast('API key cleared');
       await setView(state.view);
       return;
     }
@@ -1159,6 +1399,7 @@ async function handleAction(action, element) {
       const id = element.dataset.id;
       state.busy = true;
       await api(`/api/scans/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      logTerminal(`Scan ${shortId(id)} cancelled by user`);
       await loadScans();
       state.busy = false;
       render();
@@ -1178,7 +1419,7 @@ async function handleAction(action, element) {
 
       state.busy = true;
       flash(null);
-      await api('/api/scans/start', {
+      const created = await api('/api/scans/start', {
         method: 'POST',
         body: JSON.stringify({
           target_id: targetId,
@@ -1188,6 +1429,7 @@ async function handleAction(action, element) {
           confirmed: true,
         }),
       });
+      logTerminal(`Web scan ${shortId(created.id)} started [profile=${profile}]`, true);
       await loadScans();
       state.busy = false;
       render();
@@ -1207,7 +1449,7 @@ async function handleAction(action, element) {
 
       state.busy = true;
       flash(null);
-      await api('/api/source-scans/start', {
+      const created = await api('/api/source-scans/start', {
         method: 'POST',
         body: JSON.stringify({
           path,
@@ -1216,6 +1458,7 @@ async function handleAction(action, element) {
           config: { limits: { max_files: maxFiles } },
         }),
       });
+      logTerminal(`Source scan ${shortId(created.id)} started on ${path}`, true);
       await loadScans();
       state.busy = false;
       render();
@@ -1245,6 +1488,7 @@ async function handleAction(action, element) {
           scope_config: { allowed_path_prefixes: prefixes, allow_subdomains: subdomains },
         }),
       });
+      logTerminal(`Target registered: ${name} (${baseUrl})`, true);
       await loadTargets();
       state.busy = false;
       render();
@@ -1277,7 +1521,6 @@ async function handleAction(action, element) {
       state.busy = false;
       render();
       toast('هدف حذف شد');
-      return;
     }
   } catch (error) {
     state.busy = false;
@@ -1286,42 +1529,36 @@ async function handleAction(action, element) {
 }
 
 // ──────────────────────────────────────────────
-// EVENTS
+// EVENT DELEGATION
 // ──────────────────────────────────────────────
 document.addEventListener('click', (event) => {
   const actionEl = event.target.closest('[data-action]');
-
   if (actionEl) {
     event.preventDefault();
     handleAction(actionEl.dataset.action, actionEl);
     return;
   }
 
-  const row = event.target.closest('tr[data-finding]');
-
-  if (row) {
-    openFinding(row.dataset.finding);
+  const findingRow = event.target.closest('[data-finding]');
+  if (findingRow) {
+    openFinding(findingRow.dataset.finding);
   }
 });
 
 document.addEventListener('change', (event) => {
   const select = event.target.closest('[data-filter]');
-
   if (select) {
     state.filters[select.dataset.filter] = select.value;
     render();
+    return;
+  }
+  if (event.target.id === 'hero-preset') {
+    state.heroPreset = event.target.value;
   }
 });
 
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && state.modal) closeModal();
-
-  if (
-    event.key === 'Enter' &&
-    !event.shiftKey &&
-    event.target &&
-    event.target.id === 'chat-input'
-  ) {
+  if (event.target && event.target.id === 'chat-input' && event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault();
     askAssistant(event.target.value);
   }
@@ -1332,8 +1569,11 @@ $('#modal').addEventListener('click', (event) => {
 });
 
 window.addEventListener('hashchange', () => setView(currentViewFromHash()));
+window.addEventListener('resize', () => {
+  if (state.view === 'overview') requestAnimationFrame(drawWireframeTerrain);
+});
 
-// polling سبک برای اسکن‌های در حال اجرا (بدون دست‌زدن به فرم‌ها)
+// polling سبک برای اسکن‌های در حال اجرا
 setInterval(async () => {
   if (state.modal) return;
   if (!['overview', 'scans', 'source'].includes(state.view)) return;
@@ -1357,24 +1597,23 @@ setInterval(async () => {
   }
 }, 5000);
 
-// ── تم روشن/روشن (با حفظ انتخاب کاربر) ─────────────────
+// ── تم تیره/روشن ──
 const THEME_KEY = 'shadowscanner-theme';
 
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
-  try { localStorage.setItem(THEME_KEY, theme); } catch (_) { /* localStorage در دسترس نیست */ }
+  try { localStorage.setItem(THEME_KEY, theme); } catch (_) { /* noop */ }
   const button = $('#theme-toggle');
-  if (button) button.textContent = theme === 'light' ? '🌙 تیره' : '☀️ روشن';
+  if (button) button.textContent = theme === 'light' ? '🌙' : '☀️';
 }
 
 function initTheme() {
   let saved = '';
   try { saved = localStorage.getItem(THEME_KEY) || ''; } catch (_) { /* noop */ }
-  const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
-  applyTheme(saved || (prefersLight ? 'light' : 'dark'));
+  applyTheme(saved === 'light' ? 'light' : 'dark');
 }
 
-// ── به‌روزرسانی زنده با WebSocket (fallback: polling) ─────
+// ── به‌روزرسانی زنده با WebSocket ──
 function applyLive(snapshot) {
   const scans = (snapshot && snapshot.scans) || [];
   const byId = new Map(scans.map((s) => [String(s.id), s]));
@@ -1384,6 +1623,7 @@ function applyLive(snapshot) {
     const live = byId.get(String(scan.id));
     if (live && live.status !== scan.status) {
       changed = true;
+      logTerminal(`Scan ${shortId(scan.id)} → ${live.status.toUpperCase()}`, live.status === 'completed');
       return { ...scan, status: live.status, completed_at: live.completed_at, error_message: live.error_message };
     }
     return scan;
@@ -1391,10 +1631,13 @@ function applyLive(snapshot) {
 
   state.livePhases = Object.fromEntries(scans.map((s) => [String(s.id), s.phases || []]));
 
-  if (changed && state.view === 'scans') {
-    const list = $('#web-scan-list');
-    if (list) list.innerHTML = renderWebScanList();
-    if (state.modal) return;
+  if (changed) {
+    if (state.view === 'scans') {
+      const list = $('#web-scan-list');
+      if (list) list.innerHTML = renderWebScanList();
+    } else if (state.view === 'overview' && !state.modal) {
+      render();
+    }
     markRefresh();
   }
 }
@@ -1403,18 +1646,18 @@ function initLive() {
   if (!window.WebSocket) return;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const connect = () => {
-    let socket;
     const key = apiKey();
+    let socket;
     try { socket = new WebSocket(`${proto}://${location.host}/ws/scans${key ? `?api_key=${encodeURIComponent(key)}` : ''}`); } catch (_) { return; }
     socket.onmessage = (event) => {
-      try { applyLive(JSON.parse(event.data)); } catch (_) { /* پیام نامعتبر نادیده گرفته می‌شود */ }
+      try { applyLive(JSON.parse(event.data)); } catch (_) { /* noop */ }
     };
     socket.onclose = () => { setTimeout(connect, 5000); };
   };
   connect();
 }
 
-// جستجوی اینباکس: فقط نمای یافته‌ها دوباره رندر می‌شود و فوکوس در input می‌ماند
+// جستجوی اینباکس
 let searchTimer = null;
 document.addEventListener('input', (event) => {
   const search = event.target.closest('#findings-search');
