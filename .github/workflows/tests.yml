@@ -2,7 +2,7 @@ name: tests
 
 on:
   push:
-    branches: [main, wip/**]
+    branches: [main, wip/**, feat/**]
   pull_request:
 
 jobs:
@@ -16,20 +16,27 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install dependencies (for the MockTransport-based scoped HTTP tests)
+      - name: Install dependencies
         run: pip install -r backend/requirements.txt
-      - name: Run offline test suites
+      - name: Run all offline test suites
         working-directory: backend
-        run: |
-          python tests/test_engine.py
-          python tests/test_source_scan.py
-          python tests/test_dashboard.py
-          python tests/test_assistant.py
-          python -m unittest discover -s tests -p "test_completion.py"
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+
+  e2e-postgres:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies + embedded PostgreSQL
+        run: pip install -r backend/requirements.txt pgserver
+      - name: End-to-end smoke test (real PostgreSQL, local lab target)
+        working-directory: backend
+        run: python tests/e2e_smoke.py
 
   lint:
     runs-on: ubuntu-latest
-    # اطلاعاتی: کدهای قبلی هنوز خطوط سبکی (W/E/UP) دارند و نباید CI را قرمز کنند
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
@@ -37,4 +44,4 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install ruff
-      - run: ruff check backend
+      - run: ruff check backend --select F

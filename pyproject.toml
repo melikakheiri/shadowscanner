@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "shadowscanner"
-version = "0.2.0"
+version = "0.3.0"
 description = "Local, rule-based web and source security scanner (FastAPI + vanilla JS dashboard)"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -21,6 +21,7 @@ dependencies = [
   "cryptography>=42.0.8",
   "python-multipart>=0.0.9",
   "websockets>=12.0",
+  "alembic>=1.13",
 ]
 
 [project.scripts]

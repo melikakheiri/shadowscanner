@@ -563,3 +563,15 @@ python tests/test_assistant.py     # ۹۹/۹۹
 تری‌اژ یافته‌ها              → intent=triage
 asdfgh                      → intent=unknown
 ```
+
+---
+
+# فاز ۷ به بعد — تکمیل فیچرها و آنالایزرهای جدید
+
+از اینجا به بعد این فایل به‌روزرسانی نمی‌شود؛ مرجع اصلی **README.md** است. خلاصه‌ی تغییرات:
+
+| دور | موضوع |
+|---|---|
+| تکمیل | لغو واقعی اسکن، rate-limit، پروفایل‌ها، کرال، Recon، API key، AuthConfig با رمزگذاری، گزارش HTML/JSON/CSV/SARIF، اثر انگشت و diff، Alembic، CLI، i18n داشبورد |
+| آنالایزرها | JWT، CSRF، Command Injection، Path Traversal، Host Header، SSRF (callback/متادیتا)، XXE، CRLF، IDOR، File Upload (+اثبات RCE)، SSTI، LFI، Deserialization، Prototype Pollution، GraphQL، Session/Logout/Enumeration/Rate-limit، رمزهای پیش‌فرض، Mass Assignment، HPP، Forced Browsing، منطق/Cache، Request/h2c Smuggling، نشانه‌های DoS |
+| اصل | تست‌های تهاجمی «اثبات بدون خراب‌کاری» هستند؛ DoS واقعی و C2 خودکار عمداً وجود ندارند (توضیح در README). |
