@@ -15,6 +15,12 @@ DEFAULT_CRAWL_DEPTH = 2        # عمق کرال (MAX_CRAWL_DEPTH)
 DEFAULT_CRAWL_URLS = 20        # حداکثر URL کشف‌شده در هر اسکن
 PASSIVE_CRAWL_URLS = 10        # سقف کوچکتر وقتی پروفایل تست فعال ندارد
 
+# سقفهای سخت: هیچ تنظیماتی نمی‌تواند اسکن را به ابزار فشار تبدیل کند
+HARD_MAX_RATE_LIMIT = 200.0
+HARD_MAX_CONCURRENCY = 50
+HARD_MAX_CRAWL_DEPTH = 10
+HARD_MAX_CRAWL_URLS = 200
+
 
 class LimitError(ValueError):
     """مقدار سقف نامعتبر است."""
@@ -85,11 +91,11 @@ def engine_limits(
         max_urls = min(max_urls, PASSIVE_CRAWL_URLS)
 
     return {
-        "rate_limit": rate_limit,
-        "max_concurrency": max_concurrency,
+        "rate_limit": min(rate_limit, HARD_MAX_RATE_LIMIT),
+        "max_concurrency": min(max_concurrency, HARD_MAX_CONCURRENCY),
         "crawl": {
             "enabled": bool(crawl.get("enabled", True)),
-            "max_depth": max_depth,
-            "max_urls": max_urls,
+            "max_depth": min(max_depth, HARD_MAX_CRAWL_DEPTH),
+            "max_urls": min(max_urls, HARD_MAX_CRAWL_URLS),
         },
     }

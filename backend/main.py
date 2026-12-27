@@ -24,7 +24,9 @@ async def lifespan(app: FastAPI):
     if not reports_dir.is_absolute():
         reports_dir = Path(__file__).parent / settings.reports_dir
     reports_dir.mkdir(parents=True, exist_ok=True)
-    print(f"🚀 {settings.app_name} started")
+    for warning in settings.security_warnings():
+        logging.getLogger("shadowscan.security").warning("SECURITY: %s", warning)
+    print(f"🚀 {settings.app_name} {settings.app_version} started")
     yield
     # Shutdown
     await close_db()
@@ -34,7 +36,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="SHADOWSCAN API",
     description="پلتفرم ارزیابی امنیت وب",
-    version="0.2.0",
+    version=settings.app_version,
     lifespan=lifespan,
 )
 
@@ -112,7 +114,8 @@ async def health_check():
     return {
         "status": "ok",
         "app": settings.app_name,
-        "version": "0.2.0",
+        "version": settings.app_version,
         "api_key_required": bool(settings.api_key),
+        "security_warnings": settings.security_warnings(),
         "llm_enabled": bool(settings.ollama_url),
     }

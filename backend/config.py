@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -7,6 +8,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
     app_name: str = "SHADOWSCAN"
+    app_version: str = "0.3.0"
     debug: bool = False
 
     # Database
@@ -36,6 +38,23 @@ class Settings(BaseSettings):
     ollama_url: str = ""
     ollama_model: str = "llama3"
     ollama_timeout: int = 60
+
+    @property
+    def uses_default_db_password(self) -> bool:
+        return "shadowscan123" in self.database_url
+
+    def security_warnings(self) -> list[str]:
+        """هشدارهای پیکربندی ناامن (بدون افشای مقدار سکرت‌ها)."""
+        warnings: list[str] = []
+        if self.uses_default_db_password:
+            warnings.append("DATABASE_URL still uses the default password; change it in production.")
+        if not self.api_key:
+            warnings.append("API_KEY is empty: anyone who can reach the API can start scans (development mode).")
+        if not self.secret_key and not (Path(__file__).resolve().parent / ".secret_key").is_file():
+            warnings.append("SECRET_KEY is empty; a key file .secret_key will be auto-generated for encrypting stored credentials.")
+        if "*" in self.cors_origins:
+            warnings.append("CORS origins contain '*'; restrict them to your dashboard origin.")
+        return warnings
 
     @property
     def cors_origin_list(self) -> list[str]:
