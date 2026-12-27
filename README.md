@@ -10,7 +10,7 @@
 
 | حوزه | چه چیزی |
 |---|---|
-| اسکن وب | ۱۲ آنالایزر پسیو (هدرها، TLS، CORS، کوکی، افشای فایل، متدها، کشف محتوا، کرال، Recon، JWT/CSRF، DOM XSS) + ۱۲ تست فعال فقط با پروفایل `lab-active`: SQLi (خطا/Boolean/time-based)، XSS، Open Redirect، Command Injection، Path Traversal، Host Header Injection، JWT alg=none، **SSRF** (listener محلی)، **XXE**، **CRLF Injection**، **IDOR**، **File Upload** |
+| اسکن وب | ۱۳ آنالایزر پسیو (هدرها، TLS، CORS، کوکی، افشای فایل، متدها، کشف محتوا، کرال، Recon، JWT/CSRF، DOM XSS، postMessage) + ۲۴ تست فعال فقط با پروفایل `lab-active`: SQLi (خطا/Boolean/time-based/UNION/stacked/out-of-band + سطح‌های JSON/هدر/کوکی/مسیر/sort + دور زدن لاگین + دور زدن WAF + تشخیص دیتابیس)، NoSQL، LDAP/XPath، XSS، Open Redirect، Command Injection، Path Traversal، LFI، Host Header، CRLF، JWT alg=none، SSRF، XXE، IDOR، File Upload، SSTI، Deserialization، Prototype Pollution، GraphQL، Session Fixation، Logout، User Enumeration، Rate Limit، Mass Assignment، Method Tampering، HPP، Forced Browsing، منطق کسب‌وکار، Race Condition، Cache Poisoning |
 | اسکن سورس‌کد | ۳۵ قاعده برای Python/JS/TS/PHP/Java/Go + الگوهای سکرت، با redact و dedupe |
 | Safeguard | شروع اسکن بدون `authorized_by` و `confirmed=true` رد می‌شود؛ هدر `X-ShadowScan-Engagement` روی هر درخواست؛ audit trail مجوزها |
 | محدوده | ScopeGuard (میزبان/پورت/پیشوند مسیر)، بررسی مجدد هر ریدایرکت، rate-limit و سقف همزمانی |
@@ -99,6 +99,7 @@ python tests/test_completion.py      # تست‌های تکمیل فیچرها
 python tests/test_completion2.py     # AST، رمزگذاری، git diff، i18n
 python tests/test_analyzers.py       # JWT، CSRF، Command Injection، Path Traversal، Host Header
 python tests/test_analyzers2.py      # SSRF، XXE، CRLF، IDOR، File Upload، SQLi time-based، DOM XSS
+python tests/test_analyzers3.py      # UNION/stacked، سطح‌های تزریق، NoSQL/OOB/WAF، نشست، کنترل دسترسی، SSTI/LFI، منطق
 python tests/e2e_smoke.py            # سرتسرّی با PostgreSQL واقعی (نیازمند pgserver یا DATABASE_URL)
 # یا همه با هم:
 python -m unittest discover -s tests -p "test_*.py"

@@ -19,7 +19,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 # سقف‌ها (کم و قابل پیش‌بینی، مثل هدف‌گیری «کم‌آزار» OpenHack)
 MAX_URLS = 3          # چند URL در هر آنالایزر بررسی شود
 MAX_PARAMS = 6        # از هر URL چند پارامتر
-MAX_FORMS = 3         # چند فرم POST
+MAX_FORMS = 6         # چند فرم POST
 MAX_REQUESTS = 30     # سقف کل درخواست‌های هر آنالایزر در یک اسکن
 MAX_BODY = 20000      # حداکثر کاراکتر خوانده‌شده از هر پاسخ
 FORM_PLACEHOLDER = "test"
