@@ -115,6 +115,43 @@ CATEGORY_RUBRICS: dict[str, Rubric] = {
             "مقادیر خارجی را رد کنید و فقط مسیر نسبی بپذیرید."
         ),
     ),
+    # ── آنالایزرهای جدید: JWT / CSRF / Host Header ──
+    "jwt": Rubric(
+        category="jwt",
+        severity=Severity.HIGH,
+        cwe_id="CWE-347",
+        cvss_score=9.1,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+        impact="جعل هویت هر کاربر (از جمله admin) با ساختن یا دستکاری توکن؛ دور زدن کامل احراز هویت.",
+        remediation=(
+            "همیشه امضا را با الگوریتم مجاز (allow-list از alg) تأیید کنید، alg=none را رد کنید، "
+            "رمز امضای قوی و تصادفی (≥256 بیت) و چرخش کلید داشته باشید و issuer/audience/exp را بررسی کنید."
+        ),
+    ),
+    "csrf": Rubric(
+        category="csrf",
+        severity=Severity.MEDIUM,
+        cwe_id="CWE-352",
+        cvss_score=6.5,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:N/I:H/A:N",
+        impact="اجبار کاربر لاگین‌شده به انجام اقدام ناخواسته (تغییر رمز، ایمیل، انتقال، حذف).",
+        remediation=(
+            "توکن CSRF یکتا و غیرقابل حدس در هر فرم state-changing بگذارید و آن را سمت سرور بررسی کنید؛ "
+            "کوکی نشست را با SameSite=Lax/Strict تنظیم کنید و برای APIهای state-changing از Authorization header استفاده کنید."
+        ),
+    ),
+    "host_header_injection": Rubric(
+        category="host_header_injection",
+        severity=Severity.HIGH,
+        cwe_id="CWE-644",
+        cvss_score=7.5,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N",
+        impact="مسموم‌کردن لینک‌های بازنشانی رمز یا ایمیل‌ها با میزبان مهاجم → سرقت توکن‌ها و حساب کاربری.",
+        remediation=(
+            "میزبان را از هدرهای درخواست نسازید؛ مقدار ثابت/تنظیمات راستین (trusted host) استفاده کنید، "
+            "X-Forwarded-Host را فقط از پروکسی معتبر بپذیرید و Absolute URLها را اعتبارسنجی کنید."
+        ),
+    ),
     "sensitive_file_exposure": Rubric(
         category="sensitive_file_exposure",
         severity=Severity.HIGH,

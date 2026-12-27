@@ -91,7 +91,7 @@ def has_testable_input(context) -> bool:
     return bool(getattr(context, "discovered_params", None)) or bool(post_forms(context))
 
 
-def iter_targets(context) -> list[dict]:
+def iter_targets(context, max_urls: int = MAX_URLS) -> list[dict]:
     """
     همه‌ی نقاط تزریق قابل تست: پارامترهای GET (تا MAX_URLS × MAX_PARAMS) و
     پارامترهای فرم‌های POST (تا MAX_FORMS × MAX_PARAMS).
@@ -99,7 +99,7 @@ def iter_targets(context) -> list[dict]:
     """
     targets: list[dict] = []
 
-    for url, params in list((getattr(context, "discovered_params", None) or {}).items())[:MAX_URLS]:
+    for url, params in list((getattr(context, "discovered_params", None) or {}).items())[:max_urls]:
         for param in list(params)[:MAX_PARAMS]:
             targets.append(
                 {"url": url, "param": str(param), "method": "GET", "form": None, "label": url}
