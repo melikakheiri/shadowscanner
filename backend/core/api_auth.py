@@ -12,23 +12,36 @@ from __future__ import annotations
 import hmac
 import json
 
-PUBLIC_PREFIXES = (
-    "/api/health",
-    "/docs",
-    "/redoc",
-    "/openapi.json",
-    "/dashboard",
-    "/ws/",
-)
+import posixpath
+
+# مسیرهایی که کلید نمی‌خواهند (فقط رابط کاربری و health؛ هیچ داده‌ای برنمی‌گردانند)
+PUBLIC_PREFIXES = ("/api/health", "/dashboard")
 PUBLIC_PATHS = ("/",)
+# وقتی کلید تنظیم شده باشد، این‌ها هم کلید می‌خواهند
+DOCS_PREFIXES = ("/docs", "/redoc", "/openapi.json")
+
+
+def normalize_path(path: str) -> str:
+    """مسیر را نرمال می‌کند (/dashboard/../api/x → /api/x) و اسلش انتهایی را برمی‌دارد."""
+    if not path:
+        return "/"
+    path = path.split("?", 1)[0].split("#", 1)[0]
+    if not path.startswith("/"):
+        path = "/" + path
+    normalized = posixpath.normpath(path)
+    return normalized.rstrip("/") or "/"
 
 
 def is_public_path(path: str) -> bool:
-    if not path:
-        return True
+    path = normalize_path(path)
     if path in PUBLIC_PATHS:
         return True
-    return any(path.startswith(prefix) for prefix in PUBLIC_PREFIXES)
+    return any(path == prefix or path.startswith(prefix + "/") for prefix in PUBLIC_PREFIXES)
+
+
+def is_docs_path(path: str) -> bool:
+    path = normalize_path(path)
+    return any(path == prefix or path.startswith(prefix + "/") for prefix in DOCS_PREFIXES)
 
 
 def extract_key(headers) -> str | None:
@@ -76,7 +89,7 @@ class ApiKeyMiddleware:
             await self.app(scope, receive, send)
             return
 
-        path = scope.get("path", "")
+        path = normalize_path(scope.get("path", ""))
 
         if is_public_path(path):
             await self.app(scope, receive, send)

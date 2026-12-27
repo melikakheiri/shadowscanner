@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 
+import hmac
+import secrets
+
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import select
 
@@ -13,6 +16,14 @@ from models.schemas import PhaseRecord, Scan
 router = APIRouter()
 
 INTERVAL_SECONDS = 1.0
+COOKIE_NAME = "shadowscan_api_key"
+
+
+def ws_key_ok(configured: str | None, provided: str | None) -> bool:
+    """کلید WebSocket: خالی بودن تنظیم یعنی حالت توسعه؛ مقایسه‌ی زمان‌ثابت."""
+    if not configured:
+        return True
+    return bool(provided) and hmac.compare_digest(str(configured), str(provided))
 
 
 async def _snapshot() -> dict:
@@ -64,6 +75,13 @@ async def _snapshot() -> dict:
 @router.websocket("/ws/scans")
 async def scans_socket(ws: WebSocket):
     """هر ثانیه یک snapshot از وضعیت اسکن‌ها و پیشرفت فازها می‌فرستد."""
+    from config import get_settings
+
+    configured = get_settings().api_key.strip() or None
+    provided = ws.query_params.get("api_key") or ws.cookies.get(COOKIE_NAME)
+    if not ws_key_ok(configured, provided):
+        await ws.close(code=4401)  # Unauthorized (custom WebSocket close code)
+        return
     await ws.accept()
 
     try:

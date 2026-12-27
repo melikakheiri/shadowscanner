@@ -33,12 +33,22 @@ def is_git_repo(root: str) -> bool:
     return _git(root, "rev-parse", "--is-inside-work-tree") is not None
 
 
+BASE_NAME_RE = __import__("re").compile(r"^[A-Za-z0-9][A-Za-z0-9._/\-]{0,127}$")
+
+
+def valid_base(base: str) -> bool:
+    """نام شاخه/تگ باید شبیه ref باشد و با «-» شروع نشود (جلوگیری از تزریق آرگومان به git)."""
+    return bool(base) and bool(BASE_NAME_RE.match(base)) and not base.startswith("-") and ".." not in base
+
+
 def changed_files(root: str, base: str = "main", include_uncommitted: bool = True) -> set[str] | None:
     """
     مجموعه‌ی مسیرهای (نسبی، posix) فایل‌های تغییرکرده نسبت به merge-base با base.
     None یعنی git در دسترس نیست یا base نامعتبر است.
     """
     root_path = Path(root)
+    if not valid_base(base):
+        return None
 
     if _git(str(root_path), "rev-parse", "--verify", "--quiet", base) is None:
         return None

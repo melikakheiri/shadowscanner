@@ -1404,7 +1404,8 @@ function initLive() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const connect = () => {
     let socket;
-    try { socket = new WebSocket(`${proto}://${location.host}/ws/scans`); } catch (_) { return; }
+    const key = apiKey();
+    try { socket = new WebSocket(`${proto}://${location.host}/ws/scans${key ? `?api_key=${encodeURIComponent(key)}` : ''}`); } catch (_) { return; }
     socket.onmessage = (event) => {
       try { applyLive(JSON.parse(event.data)); } catch (_) { /* پیام نامعتبر نادیده گرفته می‌شود */ }
     };

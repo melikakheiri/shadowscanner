@@ -106,7 +106,11 @@ class ScanOrchestrator:
         scan.started_at = datetime.now(timezone.utc)
         await self.session.commit()
 
-        timeout = self.config.get("timeout", self.settings.get("request_timeout", 30))
+        try:
+            timeout = float(self.config.get("timeout", self.settings.get("request_timeout", 30)))
+        except (TypeError, ValueError):
+            timeout = 30.0
+        timeout = min(max(timeout, 1.0), 120.0)
 
         try:
             target = await self.session.get(Target, scan.target_id)
