@@ -115,6 +115,109 @@ CATEGORY_RUBRICS: dict[str, Rubric] = {
             "مقادیر خارجی را رد کنید و فقط مسیر نسبی بپذیرید."
         ),
     ),
+    # ── آنالایزرهای جدید: JWT / CSRF / Host Header ──
+    "jwt": Rubric(
+        category="jwt",
+        severity=Severity.HIGH,
+        cwe_id="CWE-347",
+        cvss_score=9.1,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+        impact="جعل هویت هر کاربر (از جمله admin) با ساختن یا دستکاری توکن؛ دور زدن کامل احراز هویت.",
+        remediation=(
+            "همیشه امضا را با الگوریتم مجاز (allow-list از alg) تأیید کنید، alg=none را رد کنید، "
+            "رمز امضای قوی و تصادفی (≥256 بیت) و چرخش کلید داشته باشید و issuer/audience/exp را بررسی کنید."
+        ),
+    ),
+    "csrf": Rubric(
+        category="csrf",
+        severity=Severity.MEDIUM,
+        cwe_id="CWE-352",
+        cvss_score=6.5,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:N/I:H/A:N",
+        impact="اجبار کاربر لاگین‌شده به انجام اقدام ناخواسته (تغییر رمز، ایمیل، انتقال، حذف).",
+        remediation=(
+            "توکن CSRF یکتا و غیرقابل حدس در هر فرم state-changing بگذارید و آن را سمت سرور بررسی کنید؛ "
+            "کوکی نشست را با SameSite=Lax/Strict تنظیم کنید و برای APIهای state-changing از Authorization header استفاده کنید."
+        ),
+    ),
+    "host_header_injection": Rubric(
+        category="host_header_injection",
+        severity=Severity.HIGH,
+        cwe_id="CWE-644",
+        cvss_score=7.5,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N",
+        impact="مسموم‌کردن لینک‌های بازنشانی رمز یا ایمیل‌ها با میزبان مهاجم → سرقت توکن‌ها و حساب کاربری.",
+        remediation=(
+            "میزبان را از هدرهای درخواست نسازید؛ مقدار ثابت/تنظیمات راستین (trusted host) استفاده کنید، "
+            "X-Forwarded-Host را فقط از پروکسی معتبر بپذیرید و Absolute URLها را اعتبارسنجی کنید."
+        ),
+    ),
+    # ── دور سوم: SSRF / XXE / CRLF / IDOR / File Upload / DOM XSS ──
+    "ssrf": Rubric(
+        category="ssrf",
+        severity=Severity.CRITICAL,
+        cwe_id="CWE-918",
+        cvss_score=9.1,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+        impact="دسترسی مهاجم به سرویس‌های داخلی، metadata ابر، فایل‌های محلی و دور زدن فایروال شبکه.",
+        remediation=(
+            "فهرست مجاز (allow-list) برای مقاصد URL، رد کردن آدرس‌های خصوصی/حلقه‌ای و schemeهای غیر HTTP، "
+            "غیرفعال‌کردن redirectهای خودکار و اعتبارسنجی DNS بعد از resolve."
+        ),
+    ),
+    "xxe": Rubric(
+        category="xxe",
+        severity=Severity.HIGH,
+        cwe_id="CWE-611",
+        cvss_score=7.5,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+        impact="خواندن فایل‌های محلی، SSRF داخلی و در برخی پارسرها denial-of-service.",
+        remediation=(
+            "در پارسر XML موجودیت بیرونی و DTD را غیرفعال کنید (Python: defusedxml؛ Java: disallow-doctype-decl=true؛ "
+            "PHP: libxml_disable_entity_loader(true)) و از فرمت‌های ساده مثل JSON استفاده کنید."
+        ),
+    ),
+    "crlf_injection": Rubric(
+        category="crlf_injection",
+        severity=Severity.HIGH,
+        cwe_id="CWE-93",
+        cvss_score=7.4,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:L/I:H/A:N",
+        impact="جعل هدرهای پاسخ (Set-Cookie/Location)، cache poisoning و XSS از طریق بدنه‌ی تزریق‌شده.",
+        remediation="کاراکترهای CR/LF (و encodeهای %0d/%0a) را از ورودی قبل از ساخت هدر یا URL حذف/encode کنید.",
+    ),
+    "idor": Rubric(
+        category="idor",
+        severity=Severity.MEDIUM,
+        cwe_id="CWE-639",
+        cvss_score=5.4,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:N",
+        impact="خواندن یا تغییر اشیاء متعلق به کاربران دیگر با تغییر شناسه.",
+        remediation="مالکیت هر شیء را در سرور با هویت کاربر بررسی کنید (object-level authorization) و از شناسه‌های تصادفی/غیرقابل حدس استفاده کنید.",
+        confidence=Confidence.TENTATIVE,
+    ),
+    "file_upload": Rubric(
+        category="file_upload",
+        severity=Severity.HIGH,
+        cwe_id="CWE-434",
+        cvss_score=8.8,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+        impact="آپلود فایل اجرایی → اجرای کد روی سرور (webshell) و کنترل کامل.",
+        remediation=(
+            "نوع فایل را با محتوا (magic bytes) نه فقط پسوند بررسی کنید، پسوندهای اجرایی را رد کنید، "
+            "نام تصادفی، ذخیره خارج از webroot یا با Content-Type اجباری و غیرفعال‌بودن اجرای اسکریپت در پوشه‌ی آپلود."
+        ),
+    ),
+    "dom_xss": Rubric(
+        category="dom_xss",
+        severity=Severity.MEDIUM,
+        cwe_id="CWE-79",
+        cvss_score=6.1,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N",
+        impact="اجرای اسکریپت در مرورگر قربانی از طریق بخشی از URL که در DOM به مقصد اجرایی می‌رسد.",
+        remediation="از innerHTML/document.write با داده‌ی کاربر پرهیز کنید، مقدارها را با textContent قرار دهید و ورودی URL را اعتبارسنجی/کدگذاری کنید.",
+        confidence=Confidence.TENTATIVE,
+    ),
     "sensitive_file_exposure": Rubric(
         category="sensitive_file_exposure",
         severity=Severity.HIGH,

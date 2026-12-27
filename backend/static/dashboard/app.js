@@ -143,9 +143,16 @@ function triagePill(status) {
   return `<span class="badge ${map[status] || 'pill'}">${esc(statusLabel(status) || status)}</span>`;
 }
 
+const API_KEY_STORAGE = 'shadowscanner-api-key';
+
+function apiKey() {
+  try { return localStorage.getItem(API_KEY_STORAGE) || ''; } catch (_) { return ''; }
+}
+
 async function api(path, options = {}) {
+  const key = apiKey();
   const response = await fetch(path, {
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(key ? { 'X-API-Key': key } : {}) },
     ...options,
   });
 
@@ -162,6 +169,11 @@ async function api(path, options = {}) {
 
   if (!response.ok) {
     let detail = `درخواست ناموفق (${response.status})`;
+    if (response.status === 401) {
+      detail = 'API key لازم است (یا کلید ذخیره‌شده اشتباه است). در بخش «API key» در ستون کناری کلید را وارد کنید.';
+      const input = $('#api-key-input');
+      if (input) input.focus();
+    }
 
     if (data && typeof data === 'object' && data.detail) {
       detail = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
@@ -1110,6 +1122,23 @@ async function handleAction(action, element) {
       return;
     }
 
+    if (action === 'save-api-key') {
+      const input = $('#api-key-input');
+      try { localStorage.setItem(API_KEY_STORAGE, (input ? input.value : '').trim()); } catch (_) { /* noop */ }
+      toast('API key ذخیره شد');
+      await setView(state.view);
+      return;
+    }
+
+    if (action === 'clear-api-key') {
+      try { localStorage.removeItem(API_KEY_STORAGE); } catch (_) { /* noop */ }
+      const input = $('#api-key-input');
+      if (input) input.value = '';
+      toast('API key پاک شد');
+      await setView(state.view);
+      return;
+    }
+
     if (action === 'export-findings') {
       exportFindingsCsv();
       return;
@@ -1416,6 +1445,7 @@ document.addEventListener('keydown', (event) => {
 });
 
 // شروع
+try { const keyInput = $('#api-key-input'); if (keyInput) keyInput.value = apiKey(); } catch (_) { /* noop */ }
 applyLang(currentLang());
 initTheme();
 initLive();

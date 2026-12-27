@@ -96,11 +96,23 @@ class ScopedHTTPClient:
         self._auth_headers = headers
 
         if cookies:
-            self._client.cookies.update(cookies)
+            self.set_cookies(cookies)
+
+    def set_cookies(self, cookies: dict) -> None:
+        """کوکی‌ها را با دامنه‌ی هدف تنظیم می‌کند و نمونه‌های هم‌نام قبلی را حذف می‌کند
+        (تا httpx.Cookies با CookieConflict مواجه نشود)."""
+        names = {str(name).lower() for name in cookies}
+        jar = self._client.cookies.jar
+        for existing in list(jar):
+            if existing.name.lower() in names:
+                jar.clear(existing.domain, existing.path, existing.name)
+        for name, value in cookies.items():
+            self._client.cookies.set(str(name), str(value), domain=self.scope.host)
 
     def get_cookies(self) -> dict:
+        """نام→مقدار کوکی‌های نشست (بدون خطا برای کوکی‌های هم‌نام در دامنه‌های مختلف)."""
         try:
-            return {name: value for name, value in self._client.cookies.items()}
+            return {cookie.name: cookie.value for cookie in self._client.cookies.jar}
         except Exception:
             return {}
 
@@ -139,8 +151,9 @@ class ScopedHTTPClient:
 
         request_kwargs = dict(kwargs)
 
-        # کاربر نباید بتواند با این پارامتر، بررسی دستی Redirect را دور بزند.
-        request_kwargs.pop("follow_redirects", None)
+        # کاربر نمی‌تواند با این پارامتر بررسی Scope را دور بزند؛ فقط «دنبال‌نکردن» ریدایرکت
+        # را می‌تواند بخواهد (برای آنالایزرهایی که هدرهای پاسخ 3xx را می‌بینند).
+        no_follow = request_kwargs.pop("follow_redirects", None) is False
 
         headers = dict(request_kwargs.pop("headers", {}) or {})
         # هدرهای نشست لاگین؛ هدر صریح تحلیل‌گر اولویت دارد
@@ -165,7 +178,7 @@ class ScopedHTTPClient:
 
             location = response.headers.get("location")
 
-            if not location or not self.profile.follow_redirects:
+            if no_follow or not location or not self.profile.follow_redirects:
                 return response
 
             if redirects_followed >= self.profile.max_redirects:

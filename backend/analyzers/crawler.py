@@ -23,12 +23,14 @@ logger = logging.getLogger("shadowscan.analyzers.crawler")
 MAX_LINKS = 60
 MAX_FORMS = 20
 MAX_BODY = 200_000
+MAX_PAGES_REMEMBERED = 30
 
 LINK_RE = re.compile(r"""(?:href|src)\s*=\s*["']([^"'#]+)["']""", re.IGNORECASE)
 INPUT_RE = re.compile(r"""<input\b[^>]*\bname\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
 TEXTAREA_RE = re.compile(r"""<textarea\b[^>]*\bname\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
 FORM_RE = re.compile(r"<form\b([^>]*)>(.*?)</form>", re.IGNORECASE | re.DOTALL)
 METHOD_RE = re.compile(r"""method\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
+ACTION_RE = re.compile(r"""action\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
 LOC_RE = re.compile(r"<loc>\s*([^<\s]+)\s*</loc>", re.IGNORECASE)
 SITEMAP_RE = re.compile(r"(?im)^\s*sitemap:\s*(\S+)", re.IGNORECASE)
 
@@ -101,13 +103,15 @@ def extract_forms(page_url: str, body: str) -> list[dict]:
     for attr_blob, inner in FORM_RE.findall(body or "")[:MAX_FORMS]:
         method_match = METHOD_RE.search(attr_blob)
         method = (method_match.group(1) if method_match else "get").upper()
+        action_match = ACTION_RE.search(attr_blob)
+        form_url = urljoin(page_url, action_match.group(1).strip()) if action_match else page_url
         names: list[str] = []
 
         for regex in (INPUT_RE, TEXTAREA_RE):
             names.extend(regex.findall(inner))
 
         if names:
-            forms.append({"url": page_url, "method": method, "params": names[:30]})
+            forms.append({"url": form_url, "method": method, "params": names[:30]})
 
     return forms
 
@@ -204,6 +208,9 @@ class CrawlerAnalyzer(BaseAnalyzer):
             body = (getattr(response, "text", "") or "")[:MAX_BODY]
             if not body or is_static(url):
                 continue
+
+            if len(context.page_bodies) < MAX_PAGES_REMEMBERED:
+                context.page_bodies[url] = body
 
             for form in extract_forms(url, body):
                 if form not in forms and len(forms) < MAX_FORMS:

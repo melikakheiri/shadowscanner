@@ -33,6 +33,15 @@
         <a class="nav-item nav-link" href="/docs" target="_blank" rel="noreferrer" data-i18n="nav.docs">مستندات API ↗</a>
       </nav>
 
+      <div class="sidebar-key">
+        <label for="api-key-input" class="hint">API key (اگر API_KEY فعال باشد)</label>
+        <input id="api-key-input" class="input" type="password" autocomplete="off" placeholder="X-API-Key" />
+        <div class="row" style="gap:6px; margin-top:6px">
+          <button type="button" class="btn btn-ghost btn-sm" data-action="save-api-key">ذخیره</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="clear-api-key">پاک‌کردن</button>
+        </div>
+      </div>
+
       <div class="sidebar-foot">
         <div class="mono">127.0.0.1:8000</div>
         <div>ShadowScanner · فاز ۵</div>

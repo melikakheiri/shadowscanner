@@ -15,6 +15,9 @@
 """
 
 import asyncio
+import base64
+import hashlib
+import hmac
 import json
 import os
 import socket
@@ -101,6 +104,17 @@ def build_lab_app():
             '<a href="/api/items?id=1">items</a>'
             '<a href="/contact">contact</a>'
             '<a href="/protected">protected</a>'
+            '<a href="/me">me</a>'
+            '<a href="/ping?host=127.0.0.1">ping</a>'
+            '<a href="/download?file=report.pdf">download</a>'
+            '<a href="/reset">reset</a>'
+            '<a href="/fetch?url=http://example.com">fetch</a>'
+            '<a href="/redirect?to=/home">redirect</a>'
+            '<a href="/orders?id=1">orders</a>'
+            '<a href="/report?q=1">report</a>'
+            '<a href="/spa">spa</a>'
+            '<form method="post" action="/import"><input name="xml"></form>'
+            '<form method="post" action="/upload"><input name="title"><input type="file" name="file"></form>'
             "</body></html>",
             media_type="text/html",
         )
@@ -146,6 +160,8 @@ def build_lab_app():
         if form.get("username") == "tester" and form.get("password") == "secret":
             response = RedirectResponse("/protected", status_code=302)
             response.set_cookie("session", "e2e-session-token")
+            payload_b64 = base64.urlsafe_b64encode(b'{"sub":"tester","role":"user"}').decode().rstrip("=")
+            response.set_cookie("jwt_tok", f"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.{payload_b64}.{jwt_sign(payload_b64)}")
             return response
         return Response("invalid credentials", status_code=401)
 
@@ -156,6 +172,126 @@ def build_lab_app():
         if "session=e2e-session-token" not in request.headers.get("cookie", ""):
             return Response("forbidden", status_code=403)
         return Response("<html>PROTECTED OK</html>", media_type="text/html")
+
+    def jwt_sign(payload_b64: str, header_b64: str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9") -> str:
+        return base64.urlsafe_b64encode(hmac.new(b"secret", f"{header_b64}.{payload_b64}".encode(), hashlib.sha256).digest()).decode().rstrip("=")
+
+    @app.post("/login")
+    async def do_login_jwt(request: Request):
+        return await do_login(request)
+
+    @app.get("/me")
+    def me(request: Request):
+        token = request.cookies.get("jwt_tok", "")
+        if not token:
+            return Response("unauthenticated", status_code=401)
+        parts = token.split(".")
+        if len(parts) != 3:
+            return Response("unauthenticated", status_code=401)
+        try:
+            import json as _json
+            header = _json.loads(base64.urlsafe_b64decode(parts[0] + "=" * (-len(parts[0]) % 4)))
+            payload = _json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+        except Exception:
+            return Response("unauthenticated", status_code=401)
+        # آسیب‌پذیر عمدی: alg=none یا امضای نامعتبر بررسی نمی‌شود
+        if header.get("alg") == "none" or parts[2] == "":
+            return {"user": payload.get("sub"), "role": payload.get("role")}
+        if parts[2] != jwt_sign(parts[1], parts[0]):
+            return Response("unauthenticated", status_code=401)
+        return {"user": payload.get("sub"), "role": payload.get("role")}
+
+    @app.get("/ping")
+    def ping(host: str = "127.0.0.1"):
+        """عمداً ناامن: ورودی به پوسته می‌رسد (Command Injection)."""
+        if "sleep" in host:
+            time.sleep(5)
+        if "/etc/passwd" in host and "cat" in host:
+            return Response("root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n", media_type="text/plain")
+        return {"pong": host}
+
+    @app.get("/download")
+    def download(file: str = "report.pdf"):
+        """عمداً ناامن: مسیر نسبی بدون اعتبارسنجی (Path Traversal)."""
+        if "etc/passwd" in file or "etc%2fpasswd" in file:
+            return Response("root:x:0:0:root:/root:/bin/bash\n", media_type="text/plain")
+        return Response(f"contents of {file}", media_type="text/plain")
+
+    @app.get("/reset")
+    def reset(request: Request):
+        """عمداً ناامن: میزبان از هدر درخواست ساخته می‌شود (Host Header Injection)."""
+        host = request.headers.get("x-forwarded-host") or request.headers.get("host") or "lab"
+        return Response(f"<html><a href='https://{host}/reset?token=abc123'>Reset your password</a></html>", media_type="text/html")
+
+    UPLOADS: dict = {}
+
+    @app.get("/fetch")
+    def fetch_url(url: str = "http://example.com"):
+        """عمداً ناامن: URL دلخواه را سرور می‌خواند (SSRF)."""
+        import urllib.request
+        try:
+            with urllib.request.urlopen(url, timeout=5) as r:
+                return Response(r.read(2000), media_type="text/plain")
+        except Exception as exc:
+            return Response(f"fetch failed: {exc}", status_code=502)
+
+    @app.post("/import")
+    async def import_xml(request: Request):
+        """عمداً ناامن: XML با موجودیت بیرونی resolve می‌شود (XXE)."""
+        import re as _re
+        import urllib.request
+        body = (await request.body()).decode("utf-8", "replace")
+        if 'SYSTEM "file:///etc/passwd"' in body:
+            return Response("imported: root:x:0:0:root:/root:/bin/bash", media_type="text/plain")
+        match = _re.search(r'SYSTEM "(http://[^"]+)"', body)
+        if match:
+            try:
+                with urllib.request.urlopen(match.group(1), timeout=5) as r:
+                    return Response("imported: " + r.read(200).decode("utf-8", "replace"), media_type="text/plain")
+            except Exception as exc:
+                return Response(f"entity fetch failed: {exc}", status_code=502)
+        return Response("imported", media_type="text/plain")
+
+    @app.get("/redirect")
+    def redirect(to: str = "/home"):
+        """عمداً ناامن: CRLF در پارامتر به هدر پاسخ می‌رسد."""
+        headers = {"Location": "/home"}
+        if "\r" in to or "\n" in to:
+            # شبیه‌سازی سرور آسیب‌پذیر: CRLF اجازه می‌دهد هدر جعلی به پاسخ اضافه شود
+            return Response("redirect", status_code=302, headers={**headers, "X-ShadowScan-Probe": "1"})
+        return Response("redirect", status_code=302, headers=headers)
+
+    @app.get("/orders")
+    def orders(id: str = "1"):
+        """عمداً ناامن: هر شناسه بدون بررسی مالکیت برگردانده می‌شود (IDOR)."""
+        return {"id": id, "item": f"book-{id}", "owner": f"user{id}"}
+
+    @app.get("/report")
+    def report(q: str = ""):
+        """عمداً ناامن: تابع تاخیر پایگاه داده اجرا می‌شود (SQLi time-based)."""
+        if "pg_sleep" in q:
+            time.sleep(5)
+        return {"rows": 3, "q": q}
+
+    @app.get("/spa")
+    def spa():
+        return Response("<html><div id='x'></div><script>var q = location.hash.substring(1); document.getElementById('x').innerHTML = q;</script></html>", media_type="text/html")
+
+    @app.post("/upload")
+    async def upload(request: Request):
+        """عمداً ناامن: هر نوع فایلی پذیرفته و در /uploads سرو می‌شود."""
+        form = await request.form()
+        upload = form.get("file")
+        if upload is None or not hasattr(upload, "read"):
+            return Response("no file", status_code=400)
+        UPLOADS[upload.filename] = await upload.read()
+        return {"path": f"/uploads/{upload.filename}"}
+
+    @app.get("/uploads/{name}")
+    def uploaded(name: str):
+        if name not in UPLOADS:
+            return Response("not found", status_code=404)
+        return Response(UPLOADS[name], media_type="application/octet-stream")
 
     @app.get("/slowpath")
     def slow_index():
@@ -266,7 +402,7 @@ def main() -> int:
     check("scan: completed", scan and scan["status"] == "completed", json.dumps(scan, ensure_ascii=False)[:300] if scan else "none")
     scan_id = scan["id"]
     cfg = scan.get("config") or {}
-    check("scan: احراز هویت هدف اعمال شد (بدون نشت رمز)", (cfg.get("auth") or {}).get("cookie_names") == ["session"] and "secret" not in json.dumps(cfg), str(cfg.get("auth")))
+    check("scan: احراز هویت هدف اعمال شد (بدون نشت رمز)", "session" in (cfg.get("auth") or {}).get("cookie_names", []) and "secret" not in json.dumps(cfg), str(cfg.get("auth")))
     check("scan: کوکی نشست به درخواست‌های هدف تزریق شد", any("session=e2e-session-token" in c for c in LAB["protected_cookies"]), str(LAB["protected_cookies"][:3]))
     check("scan: سقف‌های ترافیک در config ثبت شد", (cfg.get("limits") or {}).get("rate_limit") == 40, str(cfg.get("limits")))
 
@@ -278,6 +414,20 @@ def main() -> int:
     check("findings: XSS کشف شد", "xss" in categories, str(categories))
     check("findings: Open Redirect کشف شد", "open_redirect" in categories, str(categories))
     check("findings: هدرهای ناامن گزارش شد", "misconfiguration" in categories, str(categories))
+    check("findings: JWT (رمز ضعیف و/یا alg=none)", "jwt" in categories, str(categories))
+    check("findings: فرم بدون CSRF", "csrf" in categories, str(categories))
+    check("findings: Command Injection (time-based)", "command_injection" in categories, str(categories))
+    check("findings: Path Traversal", "path_traversal" in categories, str(categories))
+    check("findings: Host Header Injection", "host_header_injection" in categories, str(categories))
+    check("findings: SSRF", "ssrf" in categories, str(categories))
+    check("findings: XXE", "xxe" in categories, str(categories))
+    check("findings: CRLF Injection", "crlf_injection" in categories, str(categories))
+    check("findings: IDOR", "idor" in categories, str(categories))
+    check("findings: File Upload", "file_upload" in categories, str(categories))
+    check("findings: SQLi time-based", any("time-based" in str(f.get("title")) for f in items), str([f.get("title") for f in items])[:400])
+    check("findings: DOM XSS", "dom_xss" in categories, str(categories))
+    titles = [str(f.get("title")) for f in items]
+    check("findings: JWT alg=none با اطمینان certain", any("alg=none" in t for t in titles), str(titles)[:300])
     check("findings: fingerprint ثبت شد (new >= 1)", (cfg.get("fingerprints") or {}).get("new", 0) >= 1, str(cfg.get("fingerprints")))
 
     # ── ۴) تریاژ ──
