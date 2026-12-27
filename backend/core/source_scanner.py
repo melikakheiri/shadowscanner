@@ -331,6 +331,11 @@ def scan_inventory(
     outcome.limited = inventory.limited
     outcome.files_discovered = len(inventory.files) + len(inventory.skipped)
 
+    # رد شدن به‌خاطر سقف اندازه/تعداد یعنی پوشش ناقص (partial)، نه اسکن کامل
+    _LIMIT_SKIP_REASONS = {"too large", "max_files reached", "max_total_bytes reached", "limit reached"}
+    if any(str(item.get("reason") or "") in _LIMIT_SKIP_REASONS for item in outcome.skipped):
+        outcome.limited = True
+
     for warning in getattr(inventory, "warnings", []):
         outcome.failures.append(
             {
