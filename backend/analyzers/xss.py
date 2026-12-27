@@ -6,6 +6,7 @@
   ۲) اگر بازتاب شد، همان نشانگر با یک تگ اسکریپت فرستاده می‌شود.
   ۳) فقط اگر تگ به‌صورت خام (نه کدگذاری‌شده) در پاسخ برگشت، یافته ثبت می‌شود.
 
+جدید در این patch: فرم‌های POST کشف‌شده هم تست می‌شوند.
 هیچ اجرای واقعی اسکریپت و هیچ مرورگری در کار نیست؛ فقط تحلیل متن پاسخ است.
 """
 
@@ -23,13 +24,14 @@ from analyzers.base import (
 )
 from core.finding_factory import make_finding
 from core.probe_utils import (
-    MAX_PARAMS,
     MAX_REQUESTS,
-    MAX_URLS,
     active_allowed,
     body_of,
+    describe_request,
+    fetch_target,
+    has_testable_input,
+    iter_targets,
     profile_name,
-    with_param,
 )
 
 logger = logging.getLogger("shadowscan.analyzers.xss")
@@ -40,12 +42,12 @@ SCRIPT_PAYLOAD = f"{TOKEN}<script>alert(1)</script>"
 
 class ReflectedXssAnalyzer(BaseAnalyzer):
     name = "xss"
-    description = "تشخیص XSS بازتابی با نشانگر و بررسی بازتاب خام تگ"
+    description = "تشخیص XSS بازتابی با نشانگر و بررسی بازتاب خام تگ (GET و POST)"
     phase = ScanPhase.VULN_TESTING
     category = "xss"
 
     async def should_run(self, context: ScanContext) -> bool:
-        return bool(self.enabled and context.discovered_params)
+        return bool(self.enabled and has_testable_input(context))
 
     async def analyze(
         self,
@@ -63,76 +65,74 @@ class ReflectedXssAnalyzer(BaseAnalyzer):
         findings: list[FindingResult] = []
         budget = MAX_REQUESTS
 
-        for url, params in list(context.discovered_params.items())[:MAX_URLS]:
-            for param in list(params)[:MAX_PARAMS]:
-                if budget <= 0:
-                    return findings
+        for target in iter_targets(context):
+            url = target["url"]
+            param = target["param"]
 
-                # مرحله ۱: نشانگر بی‌آزار
-                marker_url = with_param(url, param, TOKEN)
+            if budget <= 0:
+                return findings
 
-                try:
-                    marker_response = await session.get(marker_url)
-                    budget -= 1
-                except Exception:
-                    continue
+            # مرحله ۱: نشانگر بی‌آزار
+            try:
+                marker_response = await fetch_target(session, target, TOKEN)
+                budget -= 1
+            except Exception:
+                continue
 
-                marker_body = body_of(marker_response)
+            marker_body = body_of(marker_response)
 
-                if TOKEN not in marker_body:
-                    continue  # ورودی بازتاب نمی‌شود؛ XSS بازتابی منتفی است
+            if TOKEN not in marker_body:
+                continue  # ورودی بازتاب نمی‌شود؛ XSS بازتابی منتفی است
 
-                if budget <= 0:
-                    return findings
+            if budget <= 0:
+                return findings
 
-                # مرحله ۲: تگ اسکریپت
-                attack_url = with_param(url, param, SCRIPT_PAYLOAD)
+            # مرحله ۲: تگ اسکریپت
+            try:
+                attack_response = await fetch_target(session, target, SCRIPT_PAYLOAD)
+                budget -= 1
+            except Exception:
+                continue
 
-                try:
-                    attack_response = await session.get(attack_url)
-                    budget -= 1
-                except Exception:
-                    continue
+            attack_body = body_of(attack_response)
 
-                attack_body = body_of(attack_response)
+            if "<script>alert(1)</script>" not in attack_body:
+                # بازتاب وجود دارد ولی کدگذاری شده؛ یافته ثبت نمی‌کنیم
+                continue
 
-                if "<script>alert(1)</script>" not in attack_body:
-                    # بازتاب وجود دارد ولی کدگذاری شده؛ یافته ثبت نمی‌کنیم
-                    continue
-
-                findings.append(
-                    make_finding(
-                        title=f"XSS بازتابی در پارامتر «{param}»",
-                        category="xss",
-                        location=url,
-                        target=target_url,
-                        description=(
-                            f"مقدار پارامتر «{param}» بدون کدگذاری در بدنه پاسخ HTML بازتاب "
-                            "می‌شود؛ تگ <script> به‌صورت خام برگشت. مهاجم می‌تواند با ارسال "
-                            "یک پیوند، اسکریپت خود را در مرورگر قربانی اجرا کند."
+            findings.append(
+                make_finding(
+                    title=f"XSS بازتابی در پارامتر «{param}»",
+                    category="xss",
+                    location=url,
+                    target=target_url,
+                    description=(
+                        f"مقدار پارامتر «{param}» ({target['method']}) بدون کدگذاری در بدنه پاسخ HTML بازتاب "
+                        "می‌شود؛ تگ <script> به‌صورت خام برگشت. مهاجم می‌تواند با ارسال "
+                        "یک پیوند یا فرم جعلی، اسکریپت خود را در مرورگر قربانی اجرا کند."
+                    ),
+                    confidence=Confidence.FIRM,
+                    parameter=param,
+                    http_method=target["method"],
+                    evidence_summary=(
+                        f"نشانگر «{TOKEN}» بازتاب شد و تگ اسکریپت خام در پاسخ دیده شد."
+                    ),
+                    poc_payload=SCRIPT_PAYLOAD,
+                    evidence=[
+                        EvidenceResult(
+                            ev_type="request",
+                            title="درخواست تست",
+                            request_data=describe_request(target, SCRIPT_PAYLOAD),
+                            payload=SCRIPT_PAYLOAD,
                         ),
-                        confidence=Confidence.FIRM,
-                        parameter=param,
-                        http_method="GET",
-                        evidence_summary=(
-                            f"نشانگر «{TOKEN}» بازتاب شد و تگ اسکریپت خام در پاسخ دیده شد."
+                        EvidenceResult(
+                            ev_type="response",
+                            title="بخشی از پاسخ حاوی بازتاب",
+                            response_data=_around(attack_body, SCRIPT_PAYLOAD),
                         ),
-                        poc_payload=SCRIPT_PAYLOAD,
-                        evidence=[
-                            EvidenceResult(
-                                ev_type="request",
-                                title="درخواست تست",
-                                request_data=f"GET {attack_url}",
-                                payload=SCRIPT_PAYLOAD,
-                            ),
-                            EvidenceResult(
-                                ev_type="response",
-                                title="بخشی از پاسخ حاوی بازتاب",
-                                response_data=_around(attack_body, SCRIPT_PAYLOAD),
-                            ),
-                        ],
-                    )
+                    ],
                 )
+            )
 
         return findings
 

@@ -1,4 +1,5 @@
 from fastapi import FastAPI, Request, Response
+from fastapi.responses import RedirectResponse
 
 app = FastAPI(title="SHADOWSCAN Local Test Target")
 
@@ -11,19 +12,43 @@ def index(request: Request, response: Response):
     )
     response.headers["X-Content-Type-Options"] = "nosniff"
 
-    # کوکی عمداً ناامن برای تست Cookie Analyzer
-    response.headers["Set-Cookie"] = "session=local-test; Path=/"
 
-    # تنظیمات عمداً ناامن برای تست CORS Analyzer:
-    # بازتاب هر Origin دلخواه همراه با اجازه ارسال Credentials
-    origin = request.headers.get("origin")
+@app.get("/search")
+def search(q: str = ""):
+    """عمداً ناامن: بازتاب بدون escape (XSS) + خطای SQL با کوتیشن (SQLi)."""
+    results = 3
+    if "1 AND 1=2" in q:
+        results = 0
+    snippet = f"<p>Results for: {q}</p><ul>" + "".join(f"<li>item {i}</li>" for i in range(results)) + "</ul>"
+    if "'" in q:
+        snippet += "<div class='error'>You have an error in your SQL syntax; check the manual near ''a''</div>"
+    return Response(snippet, media_type="text/html")
 
-    if origin:
-        response.headers["Access-Control-Allow-Origin"] = origin
-        response.headers["Access-Control-Allow-Credentials"] = "true"
-        response.headers["Vary"] = "Origin"
 
-    return {
-        "message": "SHADOWSCAN controlled local test target",
-        "purpose": "Local analyzer validation only",
-    }
+@app.get("/api/items")
+def items(id: str = "1"):
+    """عمداً ناامن: خطای SQL با کوتیشن، رفتار Boolean با AND."""
+    if "'" in id:
+        return Response("unclosed quotation mark before character", media_type="text/plain", status_code=500)
+    count = 0 if "1 AND 1=2" in id else 3
+    return {"items": [{"id": i} for i in range(count)]}
+
+
+@app.get("/login")
+def login(next: str = "/"):
+    """عمداً ناامن: ریدایرکت به هر مقصدی (Open Redirect)."""
+    return RedirectResponse(next, status_code=302)
+
+
+@app.get("/contact")
+def contact_form():
+    return Response(
+        "<html><body><form method='post' action='/contact'><input name='message'><textarea name='body'></textarea><button>send</button></form></body></html>",
+        media_type="text/html",
+    )
+
+
+@app.post("/contact")
+async def contact_submit(request: Request):
+    form = await request.form()
+    return Response(f"<html>Thanks: {form.get('message', '')}</html>", media_type="text/html")
