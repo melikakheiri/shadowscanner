@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import time
+from urllib.parse import urlsplit
 
 from analyzers.base import (
     BaseAnalyzer,
@@ -64,7 +65,14 @@ class BlindCommandInjectionAnalyzer(BaseAnalyzer):
         seen: set[tuple[str, str]] = set()
         try:
             for target in iter_targets(context, max_urls=12)[:MAX_TARGETS]:
-                for payload in payloads(listener.url):
+                _host = urlsplit(target["url"]).hostname or ""
+                _cb_urls = (
+                    [listener.local_url, listener.url]
+                    if (_host in {"127.0.0.1", "localhost", "::1"} or "." not in _host)
+                    else [listener.url, listener.local_url]
+                )
+                _all_payloads = [pl for _u in dict.fromkeys(_cb_urls) if _u for pl in payloads(_u)]
+                for payload in _all_payloads:
                     before = len(listener.hits)
                     try:
                         response = await fetch_target(session, target, payload)
