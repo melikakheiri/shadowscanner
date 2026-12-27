@@ -32,6 +32,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND_DIR))
+sys.path.insert(0, str(BACKEND_DIR / "tests"))
 os.chdir(BACKEND_DIR)
 
 RESULTS: list[tuple[str, bool, str]] = []
@@ -665,6 +666,24 @@ def main() -> int:
     with urllib.request.urlopen(base + report["download_url"], timeout=30) as response:
         sarif = json.loads(response.read().decode("utf-8"))
     check("source scan: SARIF با محل path:line", bool(sarif["runs"][0]["results"]) and sarif["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "app.py")
+
+    # ── ۱۰‌ب) Request Smuggling روی سرور عمداً ناامن (نیازمند تأیید صریح) ──
+    from naive_server import start as start_naive
+    naive_port = free_port()
+    naive_thread, naive_stop = start_naive(naive_port)
+    status, naive_target = api(base, "POST", "/api/targets/", {"name": "naive", "base_url": f"http://127.0.0.1:{naive_port}/"})
+    status, smug_scan = api(base, "POST", "/api/scans/start", {"target_id": naive_target["id"], "authorized_by": "e2e", "confirmed": True, "scan_type": "full", "config": {"profile": "lab-active", "request_smuggling": True, "rate_limit": 100, "crawl": {"enabled": False}}})
+    smug_scan = wait_scan(base, smug_scan["id"], timeout=120)
+    status, smug_findings = api(base, "GET", f"/api/findings/?scan_id={smug_scan['id']}")
+    smug_items = smug_findings if isinstance(smug_findings, list) else smug_findings.get("items", [])
+    smug_cats = {f.get("category") for f in smug_items}
+    check("smuggling: کشف desync روی سرور ناامن (با تأیید صریح)", "request_smuggling" in smug_cats, f"{smug_scan.get('status')} {sorted(smug_cats)}")
+    status, smug_scan2 = api(base, "POST", "/api/scans/start", {"target_id": naive_target["id"], "authorized_by": "e2e", "confirmed": True, "scan_type": "passive", "config": {"profile": "lab-active", "rate_limit": 100}})
+    smug_scan2 = wait_scan(base, smug_scan2["id"], timeout=120)
+    status, smug_findings2 = api(base, "GET", f"/api/findings/?scan_id={smug_scan2['id']}")
+    smug_items2 = smug_findings2 if isinstance(smug_findings2, list) else smug_findings2.get("items", [])
+    check("smuggling: بدون تأیید صریح اجرا نمی‌شود", "request_smuggling" not in {f.get("category") for f in smug_items2}, str({f.get("category") for f in smug_items2}))
+    naive_stop.set()
 
     # ── ۱۱) دستیار ──
     status, answer = api(base, "POST", "/api/assistant/ask", {"question": "یافته‌های بحرانی چیست؟"})

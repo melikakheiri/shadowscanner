@@ -538,6 +538,9 @@ function renderScans() {
         </div>
         <div><label for="web-authorized">نام تأییدکننده مجوز</label>
           <input id="web-authorized" class="input" placeholder="مثلاً: tester" />
+          <label class="row" style="gap:8px; margin-top:8px; cursor:pointer">
+            <input type="checkbox" id="web-smuggling" /> تست Request Smuggling (پرخطر — فقط با مجوز کتبی)
+          </label>
         </div>
         <div class="shrink">
           <label class="check"><input type="checkbox" id="web-confirmed" /> تأیید می‌کنم مجوز تست را دارم</label>
@@ -1171,6 +1174,7 @@ async function handleAction(action, element) {
       const profile = $('#web-profile').value;
       const authorizedBy = $('#web-authorized').value.trim();
       const confirmed = $('#web-confirmed').checked;
+      const smuggling = $('#web-smuggling') ? $('#web-smuggling').checked : false;
 
       if (!targetId) { flash('ابتدا یک هدف بسازید یا انتخاب کنید.'); return; }
       if (!authorizedBy) { flash('نام تأییدکننده مجوز لازم است.'); return; }
@@ -1183,7 +1187,7 @@ async function handleAction(action, element) {
         body: JSON.stringify({
           target_id: targetId,
           scan_type: 'full',
-          config: { profile },
+          config: { profile, ...(smuggling ? { request_smuggling: true } : {}) },
           authorized_by: authorizedBy,
           confirmed: true,
         }),

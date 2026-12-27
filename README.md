@@ -76,6 +76,18 @@ cd backend && python tests/e2e_smoke.py
 DATABASE_URL=postgresql+asyncpg://user:pass@host:5432/db python tests/e2e_smoke.py
 ```
 
+### Request Smuggling (فقط با تأیید صریح)
+
+این تست عمداً پیش‌فرضِ خاموش دارد چون می‌تواند روی زنجیره‌ی پروکسیِ واقعی اثر بگذارد. برای اجرا،
+هم پروفایل `lab-active` لازم است و هم این کلید در تنظیمات اسکن:
+
+```json
+{ "config": { "profile": "lab-active", "request_smuggling": true } }
+```
+
+حداکثر ۳ پروب (CL.TE / TE.CL / TE.TE) و ۶ درخواست خام به همان میزبان/پورت هدف ارسال می‌شود.
+سرور آزمایشگاهی ناامن برای تمرین: `python -c "import sys; sys.path.insert(0,'tests'); import naive_server, socket; s=socket.socket(); s.bind(('127.0.0.1',0)); p=s.getsockname()[1]; naive_server.start(p); import time; time.sleep(3600)"`
+
 ### diff اسکن سورس نسبت به شاخه‌ی git
 
 ```json
@@ -100,6 +112,7 @@ python tests/test_completion2.py     # AST، رمزگذاری، git diff، i18n
 python tests/test_analyzers.py       # JWT، CSRF، Command Injection، Path Traversal، Host Header
 python tests/test_analyzers2.py      # SSRF، XXE، CRLF، IDOR، File Upload، SQLi time-based، DOM XSS
 python tests/test_analyzers3.py      # UNION/stacked، سطح‌های تزریق، NoSQL/OOB/WAF، نشست، کنترل دسترسی، SSTI/LFI، منطق
+python tests/test_smuggling.py       # Request Smuggling (با سرور آزمایشگاهی ناامن)
 python tests/e2e_smoke.py            # سرتسرّی با PostgreSQL واقعی (نیازمند pgserver یا DATABASE_URL)
 # یا همه با هم:
 python -m unittest discover -s tests -p "test_*.py"
