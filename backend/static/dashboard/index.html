@@ -3,6 +3,20 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    // مسیرهای ویندوزیِ ساخته‌شده از فایل‌پیکر (%5C = \) را به مسیر تمیز برمی‌گرداند تا استایل و JS لود شوند.
+    (function () {
+      try {
+        var p = decodeURIComponent(location.pathname);
+        if (p.indexOf('\\') !== -1) {
+          var cleaned = p.replace(/\\/g, '/').replace(/\/{2,}/g, '/');
+          cleaned = cleaned.replace(/\/backend\/static\/backend\/static\//g, '/backend/static/');
+          cleaned = cleaned.replace(/\/dashboard\/dashboard\//g, '/dashboard/');
+          location.replace(cleaned + location.search + location.hash);
+        }
+      } catch (e) { /* noop */ }
+    })();
+  </script>
   <title>ShadowScanner — Security Overview</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
