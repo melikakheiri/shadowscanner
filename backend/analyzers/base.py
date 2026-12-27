@@ -85,6 +85,8 @@ class ScanContext:
     discovered_params: dict[str, list[str]] = field(default_factory=dict)
     discovered_forms: list[dict] = field(default_factory=list)
     discovered_files: list[str] = field(default_factory=list)
+    # متن صفحات خوانده‌شده توسط کشف/کرال (برای تحلیل‌های پسیو مثل DOM XSS)
+    page_bodies: dict[str, str] = field(default_factory=dict)
 
     # Analysis
     response_headers: dict[str, str] = field(default_factory=dict)

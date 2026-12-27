@@ -32,6 +32,7 @@ TEXTAREA_RE = re.compile(r"""<textarea\b[^>]*\bname\s*=\s*["']([^"']+)["']""", r
 SELECT_RE = re.compile(r"""<select\b[^>]*\bname\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
 FORM_RE = re.compile(r"<form\b([^>]*)>(.*?)</form>", re.IGNORECASE | re.DOTALL)
 METHOD_RE = re.compile(r"""method\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
+ACTION_RE = re.compile(r"""action\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
 
 SKIP_PREFIXES = ("mailto:", "javascript:", "data:", "tel:", "#")
 
@@ -64,6 +65,8 @@ class ContentDiscoveryAnalyzer(BaseAnalyzer):
 
         if not body:
             return []
+
+        context.page_bodies[target_url] = body
 
         base = context.base_url or target_url
         target_host = (urlsplit(base).hostname or "").lower()
@@ -103,6 +106,8 @@ class ContentDiscoveryAnalyzer(BaseAnalyzer):
         for attr_blob, inner in FORM_RE.findall(body):
             method_match = METHOD_RE.search(attr_blob)
             method = (method_match.group(1) if method_match else "get").upper()
+            action_match = ACTION_RE.search(attr_blob)
+            form_url = urljoin(base, action_match.group(1).strip()) if action_match else target_url
 
             names: list[str] = []
             for regex in (INPUT_RE, TEXTAREA_RE, SELECT_RE):
@@ -113,7 +118,7 @@ class ContentDiscoveryAnalyzer(BaseAnalyzer):
 
             context.discovered_forms.append(
                 {
-                    "url": target_url,
+                    "url": form_url,
                     "method": method,
                     "params": names[:MAX_INPUTS],
                 }

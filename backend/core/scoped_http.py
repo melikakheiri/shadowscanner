@@ -151,8 +151,9 @@ class ScopedHTTPClient:
 
         request_kwargs = dict(kwargs)
 
-        # کاربر نباید بتواند با این پارامتر، بررسی دستی Redirect را دور بزند.
-        request_kwargs.pop("follow_redirects", None)
+        # کاربر نمی‌تواند با این پارامتر بررسی Scope را دور بزند؛ فقط «دنبال‌نکردن» ریدایرکت
+        # را می‌تواند بخواهد (برای آنالایزرهایی که هدرهای پاسخ 3xx را می‌بینند).
+        no_follow = request_kwargs.pop("follow_redirects", None) is False
 
         headers = dict(request_kwargs.pop("headers", {}) or {})
         # هدرهای نشست لاگین؛ هدر صریح تحلیل‌گر اولویت دارد
@@ -177,7 +178,7 @@ class ScopedHTTPClient:
 
             location = response.headers.get("location")
 
-            if not location or not self.profile.follow_redirects:
+            if no_follow or not location or not self.profile.follow_redirects:
                 return response
 
             if redirects_followed >= self.profile.max_redirects:
