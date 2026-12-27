@@ -3,72 +3,101 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ShadowScanner — داشبورد</title>
+  <title>ShadowScanner — Security Overview</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="shell">
-    <aside class="sidebar">
-      <div class="brand">
-        <div class="logo">S</div>
-        <div>
-          <div class="brand-name">ShadowScanner</div>
-          <div class="brand-sub">Local Security Scanner</div>
-        </div>
-      </div>
-
-      <p class="brand-note" data-i18n="app.sub">
-        اسکن وب و سورس‌کد، کاملاً محلی و قاعده‌ای — بدون هیچ API یا مدل زبانی.
-      </p>
-
-      <nav class="nav" id="nav">
-        <a class="nav-item" href="#/overview" data-view="overview" data-i18n="nav.overview">نمای کلی</a>
-        <a class="nav-item" href="#/findings" data-view="findings" data-i18n="nav.findings">
-          یافته‌ها <span class="nav-badge" id="nav-findings-count">۰</span>
+  <div class="app-frame">
+    <header class="navbar">
+      <div class="navbar-inner">
+        <a class="brand" href="#/overview">
+          <span class="logo" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="26" height="26" fill="none">
+              <path d="M16 2.5L5 7.2v8.3c0 7.2 4.7 13.4 11 15 6.3-1.6 11-7.8 11-15V7.2L16 2.5z" stroke="currentColor" stroke-width="2.2" fill="rgba(74,222,128,0.08)"/>
+              <path d="M19.2 11.5h-4.7a2 2 0 00-2 2v.6c0 1 .7 1.8 1.7 2l3.6.7c1 .2 1.7 1 1.7 2v.7a2 2 0 01-2 2h-5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+          </span>
+          <span class="brand-wordmark" dir="ltr">
+            <span class="brand-shadow">Shadow</span><span class="brand-scanner">Scanner</span>
+          </span>
         </a>
-        <a class="nav-item" href="#/scans" data-view="scans" data-i18n="nav.scans">اسکن‌های وب</a>
-        <a class="nav-item" href="#/source" data-view="source" data-i18n="nav.source">اسکن سورس‌کد</a>
-        <a class="nav-item" href="#/targets" data-view="targets" data-i18n="nav.targets">هدف‌ها</a>
-        <a class="nav-item" href="#/assistant" data-view="assistant" data-i18n="nav.assistant">دستیار</a>
-        <a class="nav-item nav-link" href="/docs" target="_blank" rel="noreferrer" data-i18n="nav.docs">مستندات API ↗</a>
-      </nav>
 
-      <div class="sidebar-key">
-        <label for="api-key-input" class="hint">API key (اگر API_KEY فعال باشد)</label>
-        <input id="api-key-input" class="input" type="password" autocomplete="off" placeholder="X-API-Key" />
-        <div class="row" style="gap:6px; margin-top:6px">
-          <button type="button" class="btn btn-ghost btn-sm" data-action="save-api-key">ذخیره</button>
-          <button type="button" class="btn btn-ghost btn-sm" data-action="clear-api-key">پاک‌کردن</button>
+        <nav class="nav" id="nav">
+          <a class="nav-item" href="#/overview" data-view="overview" data-i18n="nav.overview">نمای کلی</a>
+          <a class="nav-item" href="#/findings" data-view="findings">
+            <span data-i18n="nav.findings">یافته‌ها</span>
+            <span class="nav-badge" id="nav-findings-count">۰</span>
+          </a>
+          <a class="nav-item" href="#/scans" data-view="scans" data-i18n="nav.scans">اسکن‌های وب</a>
+          <a class="nav-item" href="#/source" data-view="source" data-i18n="nav.source">اسکن سورس‌کد</a>
+          <a class="nav-item" href="#/targets" data-view="targets" data-i18n="nav.targets">هدف‌ها</a>
+          <a class="nav-item" href="#/assistant" data-view="assistant" data-i18n="nav.assistant">دستیار</a>
+          <a class="nav-item nav-link" href="/docs" target="_blank" rel="noreferrer" data-i18n="nav.docs">مستندات API ↗</a>
+        </nav>
+
+        <div class="nav-right">
+          <div class="mode-pill" dir="ltr">
+            <span class="status-dot"></span>
+            <span id="engine-mode-label">LOCAL ENGINE</span>
+          </div>
+          <button type="button" class="icon-btn" data-action="toggle-key-panel" title="API Key">🔑</button>
+          <button type="button" class="icon-btn mono" data-action="toggle-lang" id="lang-toggle" title="فارسی / English">EN</button>
+          <button type="button" class="icon-btn" data-action="toggle-theme" id="theme-toggle" aria-label="تغییر تم روشن/تیره">☀️</button>
         </div>
       </div>
 
-      <div class="sidebar-foot">
-        <div class="mono">127.0.0.1:8000</div>
-        <div>ShadowScanner · نسخه‌ی ۰.۳</div>
+      <div id="key-popover" class="key-popover" hidden>
+        <div class="key-popover-inner">
+          <label for="api-key-input" class="hint">API key (در صورت فعال بودن <code>API_KEY</code> در سرور)</label>
+          <div class="row" style="gap:8px; align-items:center">
+            <input id="api-key-input" class="input mono" dir="ltr" type="password" autocomplete="off" placeholder="X-API-Key..." />
+            <button type="button" class="btn btn-primary btn-sm shrink" data-action="save-api-key">ذخیره</button>
+            <button type="button" class="btn btn-ghost btn-sm shrink" data-action="clear-api-key">پاک‌کردن</button>
+          </div>
+        </div>
       </div>
-    </aside>
+    </header>
 
     <main class="main">
-      <header class="topbar">
-        <h1 id="page-title">نمای کلی</h1>
-        <div class="topbar-actions">
-          <span class="hint" id="last-refresh"></span>
-          <button type="button" class="btn btn-ghost" data-action="toggle-theme" id="theme-toggle" aria-label="تغییر تم روشن/تیره">☀️ روشن</button>
-          <button type="button" class="btn btn-ghost" data-action="toggle-lang" id="lang-toggle" title="فارسی / English">EN</button>
-          <button type="button" class="btn btn-ghost" data-action="refresh" data-i18n="top.refresh">به‌روزرسانی</button>
+      <div class="topbar">
+        <div>
+          <h1 id="page-title">Security overview</h1>
         </div>
-      </header>
+        <div class="topbar-actions">
+          <span class="hint mono" id="last-refresh"></span>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="refresh" data-i18n="top.refresh">به‌روزرسانی</button>
+          <button type="button" class="btn btn-export btn-sm" data-action="export-findings">
+            <span aria-hidden="true">↓</span> <span data-i18n="findings.export">خروجی گزارش</span>
+          </button>
+        </div>
+      </div>
 
       <div id="flash" class="flash" hidden></div>
       <div id="view" class="view"></div>
     </main>
+
+    <footer class="footer-bar">
+      <div class="footer-left mono" dir="ltr">
+        <span>SHADOWSCANNER</span>
+        <span class="footer-sep">/</span>
+        <span>v.0.3.0 · نسخه‌ی ۰.۳</span>
+      </div>
+      <p class="brand-note" data-i18n="app.sub">
+        اسکن وب و سورس‌کد، کاملاً محلی و قاعده‌ای — بدون هیچ API یا مدل زبانی.
+      </p>
+      <div class="footer-right mono" dir="ltr">
+        <span>RULE-BASED</span>
+        <span class="footer-dot">•</span>
+        <span>LOCAL</span>
+      </div>
+    </footer>
   </div>
 
   <div id="modal" class="modal" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <div class="modal-head">
         <h2 id="modal-title">جزئیات یافته</h2>
-        <button type="button" class="btn btn-ghost" data-action="close-modal" aria-label="بستن">✕</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="close-modal" aria-label="بستن">✕</button>
       </div>
       <div id="modal-body" class="modal-body"></div>
     </div>
