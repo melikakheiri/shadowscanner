@@ -25,7 +25,7 @@ from core.source_inventory import (  # noqa: E402
     _matches_ignore,
 )
 from core.source_rules import RULES, rules_for, rules_summary  # noqa: E402
-from core.source_scanner import scan_inventory, scan_path  # noqa: E402
+from core.source_scanner import scan_path  # noqa: E402
 
 RESULTS: list[tuple[str, bool, str]] = []
 
