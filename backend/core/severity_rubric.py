@@ -643,7 +643,7 @@ CWE_SEVERITY: dict[str, Severity] = {
     "CWE-327": Severity.MEDIUM,    # weak crypto
     "CWE-338": Severity.MEDIUM,    # insecure random
     "CWE-489": Severity.MEDIUM,    # debug mode enabled
-    "CWE-1336": Severity.CRITICAL,  # template injection (هم‌ارز با روبریک ssti)
+    "CWE-1336": Severity.CRITICAL,  # aligned with authoritative SSTI rubric
     "CWE-347": Severity.HIGH,      # improper JWT verification
     "CWE-98": Severity.CRITICAL,   # file inclusion
 }

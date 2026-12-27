@@ -76,8 +76,23 @@ def read_root_env() -> dict[str, str]:
     return values
 
 
+def _effective_app_env(env_file_values: dict[str, str]) -> str:
+    raw = (os.environ.get("APP_ENV") or env_file_values.get("APP_ENV") or "development").strip().lower()
+    return {"prod": "production", "dev": "development", "test": "testing"}.get(raw, raw)
+
+
 def choose_database_url(env_file_values: dict[str, str]) -> str:
-    """انتخاب دیتابیس آماده یا دیتابیس جاسازی‌شده قبل از startup بک‌اند تا startup با خطای .env کرش نکند."""
+    """انتخاب دیتابیس برای اجرای محلی؛ در APP_ENV=production هرگز دیتابیس جاسازی‌شده یا پیش‌فرض نمی‌سازد."""
+    app_env = _effective_app_env(env_file_values)
+    if app_env == "production":
+        prod_url = (os.environ.get("DATABASE_URL") or env_file_values.get("DATABASE_URL") or "").strip()
+        if not prod_url or "shadowscan123" in prod_url or "CHANGE_ME" in prod_url:
+            raise RuntimeError(
+                "APP_ENV=production: run_local.py refuses embedded/default database URLs. "
+                "Set an explicit DATABASE_URL with a strong password via environment or .env."
+            )
+        print("[run_local] APP_ENV=production: using configured DATABASE_URL without fallback.")
+        return prod_url
     # ۱) اگر کاربر خودش DATABASE_URL معتبر در محیط (Environment) ست کرده باشد، استفاده شود
     explicit_env = os.environ.get("DATABASE_URL", "").strip()
     if explicit_env and "CHANGE_ME" not in explicit_env and "@postgres:" not in explicit_env:
@@ -184,6 +199,8 @@ def main() -> None:
     env_file_values = read_root_env()
     db_url = choose_database_url(env_file_values)
     os.environ["DATABASE_URL"] = db_url
+    if not os.environ.get("APP_ENV") and env_file_values.get("APP_ENV"):
+        os.environ["APP_ENV"] = env_file_values["APP_ENV"]
     if "API_KEY" not in os.environ and "API_KEY" not in env_file_values:
         os.environ["API_KEY"] = ""
     os.environ["CORS_ORIGINS"] = ",".join([

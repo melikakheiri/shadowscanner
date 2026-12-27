@@ -1,12 +1,10 @@
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
+from cryptography.fernet import Fernet
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
-DEFAULT_DATABASE_URL = (
-    "postgresql+asyncpg://shadowscan:shadowscan123@localhost:5432/shadowscan"
-)
 
 
 class Settings(BaseSettings):
@@ -21,7 +19,9 @@ class Settings(BaseSettings):
     app_env: str = "development"
 
     # Database
-    database_url: str = DEFAULT_DATABASE_URL
+    database_url: str = (
+        "postgresql+asyncpg://shadowscan:shadowscan123@localhost:5432/shadowscan"
+    )
 
     # Scanner — این مقادیر واقعاً استفاده می‌شوند (core/limits.py)
     max_workers: int = 5
@@ -41,10 +41,10 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000"
     # کلید رمزگذاری سکرت‌ها در دیتابیس (AuthConfig.password)؛ خالی = فایل .secret_key
     secret_key: str = ""
-    # کلید Fernet صریح (اختیاری؛ اگر ست شود بر SECRET_KEY مشتق‌شده اولویت دارد و باید Fernet معتبر باشد)
     fernet_key: str = ""
     # اجرای migration ها در startup (Alembic)؛ False = فقط create_all (پشتیبان)
     run_migrations: bool = True
+    pgserver_autostart: bool = True
 
     # Reports
     reports_dir: str = "reports"
@@ -70,6 +70,38 @@ class Settings(BaseSettings):
             raise ValueError("APP_ENV must be one of: development, testing, production")
         return aliases[text]
 
+    @staticmethod
+    def is_placeholder_secret(value: str) -> bool:
+        normalized = value.strip().lower()
+        return normalized in {
+            "changeme", "change_me", "change-me",
+            "replace_me", "replace-me", "replace",
+            "your-secret-key", "placeholder", "secret",
+        }
+
+    def fernet_key_format_error(self) -> str | None:
+        fk = (self.fernet_key or "").strip()
+        if not fk:
+            return None
+        try:
+            Fernet(fk.encode("ascii"))
+        except Exception:
+            return "FERNET_KEY is set but is not a valid 32-byte urlsafe base64 Fernet key"
+        return None
+
+    def secret_key_config_errors(self) -> list[str]:
+        errors: list[str] = []
+        fk_err = self.fernet_key_format_error()
+        if fk_err:
+            errors.append(fk_err)
+        sk = (self.secret_key or "").strip()
+        if sk:
+            if self.is_production and len(sk) < 32:
+                errors.append("SECRET_KEY is too short for production (minimum 32 non-space characters)")
+            if self.is_placeholder_secret(sk):
+                errors.append("SECRET_KEY uses a known placeholder value; set a strong unique secret")
+        return errors
+
     @property
     def is_production(self) -> bool:
         return self.app_env == "production"
@@ -85,36 +117,25 @@ class Settings(BaseSettings):
                 "API_KEY is empty; production requires an API key "
                 "(generate: python -m core.api_auth)"
             )
-        if not self.database_url.strip():
+        db_url = (self.database_url or "").strip()
+        if "database_url" not in self.model_fields_set or not db_url:
             errors.append(
-                "DATABASE_URL is not set; production requires an explicit DATABASE_URL"
+                "DATABASE_URL is not explicitly configured; production requires DATABASE_URL "
+                "in environment or .env (local default database settings are not used)"
             )
-        elif self.database_url.strip() == DEFAULT_DATABASE_URL:
+        elif not db_url.lower().startswith("postgresql"):
+            errors.append("DATABASE_URL in production must be a PostgreSQL connection URL")
+        if db_url and not self._db_password_is_set_and_not_default():
             errors.append(
-                "DATABASE_URL is not explicitly configured (built-in development default detected); "
-                "set a production DATABASE_URL in the environment"
-            )
-        elif self.uses_default_db_password:
-            errors.append(
-                "DATABASE_URL uses the known default password; "
+                "DATABASE_URL has a missing, placeholder, or default password; "
                 "set a strong unique database password in production"
             )
-        fernet_key = self.fernet_key.strip()
-        if fernet_key:
-            try:
-                from cryptography.fernet import Fernet
-
-                Fernet(fernet_key.encode("utf-8"))
-            except Exception:
-                errors.append(
-                    "FERNET_KEY is set but is not a valid Fernet key "
-                    "(generate: python -m core.crypto)"
-                )
-        elif not self.secret_key.strip():
+        if not (self.secret_key or "").strip():
             errors.append(
-                "SECRET_KEY/FERNET_KEY is not set; production requires an explicit encryption key "
+                "SECRET_KEY is not set; production requires an explicit SECRET_KEY "
                 "(generate: python -m core.crypto) — auto-generated file keys are not used in production"
             )
+        errors.extend(self.secret_key_config_errors())
         if "*" in [origin.strip() for origin in self.cors_origins.split(",")]:
             errors.append("CORS_ORIGINS contains '*'; wildcard CORS is not allowed in production")
         return errors
@@ -127,6 +148,14 @@ class Settings(BaseSettings):
                 "Refusing to start with insecure production configuration:\n- "
                 + "\n- ".join(errors)
             )
+
+    def _db_password_is_set_and_not_default(self) -> bool:
+        try:
+            raw_pw = urlsplit(self.database_url or "").password
+        except ValueError:
+            return False
+        pw = raw_pw or ""
+        return bool(pw) and pw != "shadowscan123" and pw.lower() not in {"changeme", "change_me"}
 
     @property
     def uses_default_db_password(self) -> bool:

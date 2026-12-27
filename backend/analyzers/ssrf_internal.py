@@ -50,7 +50,8 @@ MAX_VALUE_LENGTH = 8
 
 def redact_values(text: str) -> str:
     """مقدار بعد از «:» یا «=» را کوتاه می‌کند تا کلید/داده‌ی واقعی در گزارش نیاید."""
-    return re.sub(r'([\"\']?[\w./-]+[\"\']?\s*[:=]\s*)([\"\']?)([^\"\',}\s]{' + str(MAX_VALUE_LENGTH) + r',})\2', r"\1\2[REDACTED]\2", text)
+    pattern = r'(["\']?[\w./-]+["\']?\s*[:=]\s*)(["\']?)([^"\',}\s]{' + str(MAX_VALUE_LENGTH) + r',})\2'
+    return re.sub(pattern, r"\1\2[REDACTED]\2", text)
 
 
 class SsrfInternalAnalyzer(BaseAnalyzer):

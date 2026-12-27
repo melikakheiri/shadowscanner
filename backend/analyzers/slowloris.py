@@ -25,6 +25,7 @@ from analyzers.base import (
 from core.finding_factory import make_finding
 from core.probe_utils import active_allowed, profile_name
 from core.raw_http import RawConnection
+from core.scan_policy import ScopeViolation
 
 logger = logging.getLogger("shadowscan.analyzers.slowloris_probe")
 
@@ -77,6 +78,8 @@ class SlowlorisIndicatorAnalyzer(BaseAnalyzer):
                 except Exception:
                     pass
                 conn.close()
+        except ScopeViolation:
+            raise
         except Exception as exc:
             logger.debug("slowloris_indicator: %s", exc)
             return []

@@ -8,10 +8,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-import models.engagement  # noqa: F401
-import models.fingerprint  # noqa: F401
-
-# مدل‌های جدید را صریح import می‌کنیم تا create_all آن‌ها را بسازد
+import models.engagement  # noqa: E402,F401
+import models.fingerprint  # noqa: E402,F401
 from api.routes.assistant import router as assistant_router
 from api.routes.auth_configs import router as auth_configs_router
 from api.routes.engagements import router as engagements_router
@@ -24,6 +22,7 @@ from api.routes.targets import router as targets_router
 from api.routes.triage import router as triage_router
 from api.routes.ws import router as ws_router
 from config import get_settings
+from core import crypto
 from core.api_auth import ApiKeyMiddleware
 from models.database import close_db, init_db
 
@@ -36,10 +35,8 @@ settings = get_settings()
 async def lifespan(app: FastAPI):
     # Startup
     settings.enforce_production_config()
-    from core.crypto import check_key_configuration
-
-    check_key_configuration(settings)
-    await init_db(settings.database_url)
+    crypto.verify_startup_crypto(settings)
+    await init_db(settings.database_url, settings=settings)
     reports_dir = Path(settings.reports_dir)
     if not reports_dir.is_absolute():
         reports_dir = Path(__file__).parent / settings.reports_dir
@@ -67,12 +64,7 @@ app.add_middleware(ApiKeyMiddleware, api_key=settings.api_key)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
-    # در production فقط originهای صریح CORS_ORIGINS مجازند؛ رگکس «هر پورت لوکال» فقط برای توسعه است.
-    allow_origin_regex=(
-        None
-        if settings.is_production
-        else r"https?://(localhost|127\.0\.0\.1)(:\d+)?"
-    ),
+    allow_origin_regex=None if settings.is_production else r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -100,17 +92,6 @@ async def normalize_windows_path(request, call_next):
         response.headers["Cache-Control"] = "no-store"
     return response
 
-
-# ── روت‌ها ──────────────────────────────────
-
-
-# [SHADOWSCAN-PATCH] فاز ۶: دستیار قاعده‌ای (بدون API)
-
-# [SHADOWSCAN-PATCH] تکمیل فیچرهای ناقص
-
-# [SHADOWSCAN-PATCH] فاز ۴: اسکن سورس‌کد
-
-# [SHADOWSCAN-PATCH] فاز ۳: تریاژ یافته‌ها
 
 app.include_router(targets_router, prefix="/api/targets", tags=["Targets"])
 app.include_router(scans_router, prefix="/api/scans", tags=["Scans"])

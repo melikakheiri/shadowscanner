@@ -20,8 +20,6 @@ logger = logging.getLogger("shadowscan.local_db")
 
 
 def autostart_enabled() -> bool:
-    if os.environ.get("APP_ENV", "").strip().lower() in {"production", "prod"}:
-        return False
     return os.environ.get("PGSERVER_AUTOSTART", "1").strip().lower() not in {"0", "false", "no", "off"}
 
 

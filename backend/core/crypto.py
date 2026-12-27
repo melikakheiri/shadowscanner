@@ -1,10 +1,7 @@
-"""
-رمزگذاری سکرت‌ها در حالت سکون (AuthConfig.password) با Fernet (cryptography).
+"""رمزنگاری سکرت‌ها با Fernet — متصل به پیکربندی اعتبارسنجی‌شده Settings (v1.1.1).
 
-کلید از تنظیمات اعتبارسنجی‌شده خوانده می‌شود (SECRET_KEY/FERNET_KEY از محیط یا فایل .env)؛
-در production نبود کلید صریح باعث توقف startup می‌شود و در توسعه، در صورت نبود کلید،
-یک فایل .secret_key کنار backend ساخته می‌شود (gitignore شده، دسترسی 600). مقادیر قدیمی plain (بدون پیشوند)
-برای سازگاری بدون تغییر خوانده می‌شوند.
+این ماژول مستقیماً os.environ را نمی‌خواند. مشتق‌سازی کلید از SECRET_KEY (sha256 -> urlsafe_b64)
+برای حفظ داده‌های رمزشده موجود بدون تغییر مانده است. در production هیچ کلید خودکار یا فایل .secret_key استفاده نمی‌شود.
 """
 
 from __future__ import annotations
@@ -15,58 +12,60 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from config import Settings
+
 PREFIX = "enc:v1:"
 KEY_FILE = Path(__file__).resolve().parents[1] / ".secret_key"
 
+_configured_settings: Settings | None = None
+
 
 class CryptoError(Exception):
-    """رمزگشایی ناموفق بود (کلید عوض شده یا مقدار خراب)."""
+    """کلید نامعتبر/غایب یا رمزگشایی ناموفق."""
 
 
-def _effective_settings(settings=None):
-    """تنظیمات مؤثر را از config می‌خواند (شامل فایل .env) — نه مستقیم از محیط پردازه."""
-    if settings is not None:
-        return settings
-    from config import Settings
+def configure_crypto(settings: Settings | None) -> None:
+    """تزریق پیکربندی اعتبارسنجی‌شده به ماژول رمزنگاری (یا None برای بازنشانی)."""
+    global _configured_settings
+    _configured_settings = settings
 
+
+def _effective_settings() -> Settings:
+    if _configured_settings is not None:
+        return _configured_settings
     return Settings()
 
 
-def _is_production(settings) -> bool:
-    return bool(getattr(settings, "is_production", False))
+def _derive_from_secret(secret: str) -> bytes:
+    return base64.urlsafe_b64encode(hashlib.sha256(secret.encode("utf-8")).digest())
 
 
-def resolve_key(settings=None) -> bytes:
-    """
-    کلید مؤثر Fernet را از تنظیمات اعتبارسنجی‌شده تعیین می‌کند.
+def _derive_from_fernet_key(fernet_key: str) -> bytes:
+    try:
+        raw = fernet_key.encode("ascii")
+        Fernet(raw)
+        return raw
+    except Exception as exc:
+        raise CryptoError("FERNET_KEY is not a valid Fernet key") from exc
 
-    اولویت: FERNET_KEY صریح (باید Fernet معتبر باشد) ← SECRET_KEY (با همان مشتق‌سازی قدیمی
-    SHA-256 تا داده‌های رمز‌شدهٔ قبلی قابل رمزگشایی بمانند) ← فایل .secret_key (فقط توسعه).
-    در production نبودن کلید صریح خطای قطعی است و هیچ کلیدی خودکار ساخته نمی‌شود.
-    """
-    cfg = _effective_settings(settings)
 
-    fernet_key = (getattr(cfg, "fernet_key", "") or "").strip()
+def _load_key() -> bytes:
+    settings = _effective_settings()
+    secret = (settings.secret_key or "").strip()
+    fernet_key = (settings.fernet_key or "").strip()
+
+    if settings.is_production:
+        if not secret:
+            raise CryptoError("SECRET_KEY is required in production (environment or .env).")
+        if settings.is_placeholder_secret(secret):
+            raise CryptoError("SECRET_KEY in production cannot be a placeholder value")
+        if len(secret) < 32:
+            raise CryptoError("SECRET_KEY in production must be at least 32 characters")
+
     if fernet_key:
-        try:
-            Fernet(fernet_key.encode("utf-8"))
-        except Exception as exc:
-            raise CryptoError(
-                "FERNET_KEY is set but is not a valid Fernet key; "
-                "generate one with: python -m core.crypto"
-            ) from exc
-        return fernet_key.encode("utf-8")
-
-    secret = (getattr(cfg, "secret_key", "") or "").strip()
+        return _derive_from_fernet_key(fernet_key)
     if secret:
-        return base64.urlsafe_b64encode(hashlib.sha256(secret.encode("utf-8")).digest())
-
-    if _is_production(cfg):
-        raise CryptoError(
-            "SECRET_KEY (or FERNET_KEY) is required in production: set an explicit key "
-            "environment variable (generate with: python -m core.crypto). "
-            "Refusing to auto-generate a file key in production."
-        )
+        return _derive_from_secret(secret)
 
     if KEY_FILE.is_file():
         key = KEY_FILE.read_bytes().strip()
@@ -75,8 +74,7 @@ def resolve_key(settings=None) -> bytes:
         except Exception as exc:
             raise CryptoError(
                 ".secret_key file is corrupted or not a valid Fernet key; "
-                "restore the original file or set SECRET_KEY explicitly. "
-                "Existing encrypted credentials cannot be decrypted with a different key."
+                "restore the original file or set SECRET_KEY explicitly."
             ) from exc
         return key
 
@@ -85,41 +83,33 @@ def resolve_key(settings=None) -> bytes:
         with KEY_FILE.open("xb") as handle:
             handle.write(key)
     except FileExistsError:
-        # رقابت بین دو پروسه: کلید ساخته‌شده توسط پروسه دیگر را بخوان
         return KEY_FILE.read_bytes().strip()
 
     try:
         KEY_FILE.chmod(0o600)
     except OSError:
         pass
-
     return key
 
 
-def check_key_configuration(settings=None) -> None:
-    """اعتبارسنجی زودهنگام در startup؛ در production نبود/نامعتبر بودن کلید صریح = توقف،
-    در توسعه چیزی ساخته نمی‌شود (ساخت تنبل فایل مثل قبل می‌ماند)."""
-    cfg = _effective_settings(settings)
-    fernet_key = (getattr(cfg, "fernet_key", "") or "").strip()
-    if fernet_key:
-        try:
-            Fernet(fernet_key.encode("utf-8"))
-        except Exception as exc:
-            raise CryptoError(
-                "FERNET_KEY is set but is not a valid Fernet key; "
-                "generate one with: python -m core.crypto"
-            ) from exc
-        return
-    if _is_production(cfg) and not (getattr(cfg, "secret_key", "") or "").strip():
-        raise CryptoError(
-            "SECRET_KEY (or FERNET_KEY) is required in production; refusing to start "
-            "without an explicit encryption key."
-        )
-
-
-def _fernet(settings=None) -> Fernet:
+def verify_startup_crypto(settings: Settings | None = None) -> None:
+    """در startup اعتبار کلید را می‌سنجد؛ در production هرگز کلید خودکار یا فایل کلید نمی‌سازد."""
+    s = settings or _effective_settings()
+    configure_crypto(s)
     try:
-        return Fernet(resolve_key(settings))
+        if s.is_production:
+            _load_key()
+        else:
+            fk = (s.fernet_key or "").strip()
+            if fk:
+                _derive_from_fernet_key(fk)
+    except CryptoError as exc:
+        raise RuntimeError(f"Encryption key startup validation failed: {exc}") from exc
+
+
+def _fernet() -> Fernet:
+    try:
+        return Fernet(_load_key())
     except CryptoError:
         raise
     except Exception as exc:
@@ -130,13 +120,13 @@ def is_encrypted(value: str | None) -> bool:
     return bool(value) and str(value).startswith(PREFIX)
 
 
-def encrypt_secret(value: str | None, settings=None) -> str | None:
+def encrypt_secret(value: str | None) -> str | None:
     if not value:
         return value
     if is_encrypted(value):
         return value
     try:
-        token = _fernet(settings).encrypt(str(value).encode("utf-8"))
+        token = _fernet().encrypt(str(value).encode("utf-8"))
     except CryptoError:
         raise
     except Exception as exc:
@@ -144,16 +134,13 @@ def encrypt_secret(value: str | None, settings=None) -> str | None:
     return PREFIX + token.decode("ascii")
 
 
-def decrypt_secret(value: str | None, settings=None) -> str | None:
+def decrypt_secret(value: str | None) -> str | None:
     if not value:
         return value
     text = str(value)
     if not text.startswith(PREFIX):
-        return text  # مقدار قدیمی plain-text
-    try:
-        fernet = _fernet(settings)
-    except CryptoError:
-        raise
+        return text
+    fernet = _fernet()
     try:
         return fernet.decrypt(text[len(PREFIX):].encode("ascii")).decode("utf-8")
     except (InvalidToken, ValueError) as exc:
@@ -161,14 +148,14 @@ def decrypt_secret(value: str | None, settings=None) -> str | None:
 
 
 def mask(value: str | None, keep: int = 2) -> str:
-    """نمایش امن یک سکرت در لاگ/پاسخ: فقط دو کاراکتر اول."""
     text = str(value or "")
     if len(text) <= keep:
         return "*" * len(text)
     return text[:keep] + "*" * 8
 
+
 def generate_secret_key() -> str:
-    """کلید تصادفی امن برای SECRET_KEY؛ تولید با: python -m core.crypto"""
+    """کلید تصادفی امن Fernet؛ تولید با: python -m core.crypto"""
     return Fernet.generate_key().decode("ascii")
 
 

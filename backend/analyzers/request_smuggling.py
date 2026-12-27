@@ -30,6 +30,7 @@ from analyzers.base import (
 from core.finding_factory import make_finding
 from core.probe_utils import active_allowed, profile_name
 from core.raw_http import RawConnection
+from core.scan_policy import ScopeViolation
 
 logger = logging.getLogger("shadowscan.analyzers.request_smuggling")
 
@@ -103,6 +104,8 @@ class RequestSmugglingAnalyzer(BaseAnalyzer):
                 first = conn.read_response()
                 conn.send(follow_up(host_header, token))
                 second = conn.read_response(timeout=6.0)
+            except ScopeViolation:
+                raise
             except Exception as exc:
                 logger.debug("request_smuggling %s: %s", kind, exc)
                 continue
@@ -130,6 +133,8 @@ class RequestSmugglingAnalyzer(BaseAnalyzer):
             conn.connect()
             conn.send(raw)
             return raw, conn.read_response()
+        except ScopeViolation:
+            raise
         except Exception:
             return None
         finally:

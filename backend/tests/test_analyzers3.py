@@ -147,7 +147,7 @@ def test_surfaces() -> None:
     check("surfaces: مسیر URL", any("مسیر URL" in t for t in titles))
     check("surfaces: sort", any("sort" in t for t in titles))
     check("surfaces: دور زدن لاگین", any("فرم لاگین" in t for t in titles), str(titles))
-    check("surfaces: LDAP", any("LDAP" in t and f.cwe_id == "CWE-90" for t, f in zip(titles, findings, strict=False)))
+    check("surfaces: LDAP", any("LDAP" in t and f.cwe_id == "CWE-90" for t, f in zip(titles, findings, strict=True)))
     safe = FakeSession(handler, allow_active=False)
     check("surfaces: پروفایل safe درخواست نمی‌فرستد", run(SqlSurfacesAnalyzer().analyze(TARGET, context, safe)) == [] and safe.calls == [])
 

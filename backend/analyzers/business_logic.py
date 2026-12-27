@@ -67,8 +67,11 @@ class BusinessLogicAnalyzer(BaseAnalyzer):
 
             race_field = next((p for p in params if RACE_RE.search(p)), None)
             if race_field:
-                async def send(_form=form, _data=data, _race_field=race_field):
-                    return await session.request("POST", _form["url"], data={**_data, _race_field: "SHSRACE1"}, follow_redirects=False)
+                post_url = form["url"]
+                race_payload = {**data, race_field: "SHSRACE1"}
+
+                async def send(u: str = post_url, payload: dict = race_payload):
+                    return await session.request("POST", u, data=payload, follow_redirects=False)
                 try:
                     responses = await asyncio.gather(*[send() for _ in range(RACE_REQUESTS)], return_exceptions=True)
                 except Exception:

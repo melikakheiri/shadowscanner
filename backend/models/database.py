@@ -20,6 +20,7 @@ class Base(DeclarativeBase):
 
 engine = None
 _session_factory = None
+_active_database_url = ""
 
 
 def _alembic_config(database_url: str):
@@ -80,7 +81,8 @@ async def _init_engine_and_schema(database_url: str) -> None:
         except Exception as exc:
             logging.getLogger("shadowscan.database").warning(
                 "alembic migration skipped (%s: %s); falling back to create_all",
-                type(exc).__name__, exc,
+                type(exc).__name__,
+                exc,
             )
 
     if not migrated:
@@ -88,54 +90,89 @@ async def _init_engine_and_schema(database_url: str) -> None:
             await conn.run_sync(Base.metadata.create_all)
 
 
-async def init_db(database_url: str) -> None:
-    global engine, _session_factory
+def _production_db_url_errors(database_url: str) -> list[str]:
+    from urllib.parse import urlsplit
 
-    # در production هیچ fallback خودکاری وجود ندارد: نه دیتابیس جاسازی‌شده، نه تعویض بی‌صدای دیتابیس.
+    errors: list[str] = []
+    db_url = (database_url or "").strip()
+    if not db_url or not db_url.lower().startswith("postgresql"):
+        errors.append("DATABASE_URL must be an explicit PostgreSQL URL in production")
+        return errors
     try:
-        from config import get_settings as _get_settings
+        parsed = urlsplit(db_url)
+        pw = parsed.password or ""
+    except ValueError:
+        return ["DATABASE_URL is malformed"]
+    if not pw or pw == "shadowscan123" or pw.lower() in {"changeme", "change_me"}:
+        errors.append("DATABASE_URL has a missing, placeholder, or default password")
+    if not parsed.hostname:
+        errors.append("DATABASE_URL has no database hostname")
+    return errors
 
-        _is_production = bool(_get_settings().is_production)
+
+def _describe_db_url_safely(database_url: str) -> str:
+    """توصیف غیرمحرمانه URL دیتابیس برای پیام خطا (بدون رمز)."""
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(database_url or "")
+        db_name = (parts.path or "").lstrip("/")
+        return f"host={parts.hostname or '?'} db={db_name or '?'}"
     except Exception:
-        _is_production = False
-    if _is_production:
+        return "configured DATABASE_URL"
+
+
+async def init_db(
+    database_url: str,
+    *,
+    settings=None,
+    allow_fallback: bool | None = None,
+) -> None:
+    global engine, _session_factory, _active_database_url
+    from config import Settings
+
+    eff_settings = settings if settings is not None else Settings()
+    is_prod = bool(eff_settings.is_production)
+
+    if is_prod:
+        url_errors = _production_db_url_errors(database_url)
+        if url_errors:
+            raise RuntimeError("Refusing production database initialization: " + "; ".join(url_errors))
         try:
             await _init_engine_and_schema(database_url)
+            _active_database_url = database_url
             return
         except Exception as exc:
             await close_db()
             raise RuntimeError(
-                "Production database connection failed for the configured DATABASE_URL; "
-                "embedded/local fallback is disabled in production. "
-                f"Underlying error: {type(exc).__name__}: {exc}"
+                "Production database initialization failed for the configured DATABASE_URL "
+                f"({_describe_db_url_safely(database_url)}): database is unreachable, "
+                f"credentials are invalid, or schema initialization failed "
+                f"(original error: {type(exc).__name__}). Refusing to switch to another database."
             ) from exc
 
     try:
         await _init_engine_and_schema(database_url)
+        _active_database_url = database_url
         return
     except Exception as exc:
-        # اتصال به دیتابیس اصلی برقرار نشد (یا دیتابیس نامعتبر بود)؛ قبل از بستن startup پشتیبان را امتحان می‌کنیم
         logging.getLogger("shadowscan.database").warning(
-            "Primary database unavailable (%s: %s); trying local PostgreSQL fallback...",
-            type(exc).__name__, exc,
+            "Primary local database unavailable (%s: %s); trying development PostgreSQL fallback...",
+            type(exc).__name__,
+            exc,
         )
         await close_db()
 
-    from core.local_fallback_db import (
-        autostart_enabled,
-        find_local_tcp_database_url,
-        get_embedded_pg_url,
-    )
+    from core.local_fallback_db import find_local_tcp_database_url, get_embedded_pg_url
 
-    if autostart_enabled():
-        candidates = []
+    use_fallback = bool(eff_settings.pgserver_autostart) if allow_fallback is None else bool(allow_fallback)
+    if use_fallback:
         tcp_url = find_local_tcp_database_url()
-        if tcp_url and tcp_url != database_url:
-            candidates.append(tcp_url)
+        candidates = [tcp_url] if tcp_url and tcp_url != database_url else []
         for cand in candidates:
             try:
                 await _init_engine_and_schema(cand)
-                os.environ["DATABASE_URL"] = cand
+                _active_database_url = cand
                 logging.getLogger("shadowscan.database").info("Connected to local TCP PostgreSQL fallback (%s)", cand)
                 return
             except Exception:
@@ -144,19 +181,25 @@ async def init_db(database_url: str) -> None:
         try:
             embedded_url = get_embedded_pg_url(allow_auto_install=True)
             await _init_engine_and_schema(embedded_url)
-            os.environ["DATABASE_URL"] = embedded_url
+            _active_database_url = embedded_url
             logging.getLogger("shadowscan.database").info(
-                "Fallback embedded PostgreSQL is up and ready (stored in ~/.shadowscanner-pgdata)."
+                "Development embedded PostgreSQL is up and ready (stored in ~/.shadowscanner-pgdata)."
             )
             return
         except Exception as fallback_exc:
             await close_db()
             raise RuntimeError(
-                f"اتصال به دیتابیس برقرار نشد و دیتابیس جاسازی‌شده هم بالا نیامد: {fallback_exc}"
+                f"Local development database fallback also failed: {type(fallback_exc).__name__}: {fallback_exc}"
             ) from fallback_exc
 
-    # اگر پشتیبان خاموش باشد، حداقل بدون ایجاد خطای مبهم متوقف شود
-    await _init_engine_and_schema(database_url)
+    try:
+        await _init_engine_and_schema(database_url)
+        _active_database_url = database_url
+    except Exception as exc:
+        await close_db()
+        raise RuntimeError(
+            f"Database initialization failed for configured DATABASE_URL ({_describe_db_url_safely(database_url)})"
+        ) from exc
 
 
 async def get_session() -> AsyncGenerator[AsyncSession, None]:

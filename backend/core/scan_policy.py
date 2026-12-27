@@ -1,15 +1,16 @@
-import asyncio
-import ipaddress
-import re
-import socket
 from dataclasses import dataclass
 from urllib.parse import unquote, urlsplit, urlunsplit
 
 from core.local_fallback_db import add_scheme_if_missing
+from core.network_policy import NetworkAccessPolicy, ScopeViolation, normalize_url_host
 
-
-class ScopeViolation(ValueError):
-    """زمانی ایجاد می‌شود که URL خارج از محدوده مجاز هدف باشد."""
+__all__ = [
+    "ScopeViolation",
+    "ScanProfile",
+    "SCAN_PROFILES",
+    "get_scan_profile",
+    "ScopeGuard",
+]
 
 
 @dataclass(frozen=True)
@@ -59,12 +60,7 @@ def get_scan_profile(config: dict | None = None) -> ScanProfile:
 
 
 def _normalize_host(host: str) -> str:
-    host = host.rstrip(".").lower()
-
-    try:
-        return host.encode("idna").decode("ascii")
-    except UnicodeError as exc:
-        raise ScopeViolation("Invalid hostname") from exc
+    return normalize_url_host(host)
 
 
 def _get_port(parsed, scheme: str) -> int:
@@ -106,78 +102,6 @@ def _get_safe_path(raw_path: str) -> str:
     return path
 
 
-def parse_ip_literal(host: str):
-    """نمایش‌های مختلف IP (از جمله فرم‌های جایگزین IPv4 و IPv4-mapped IPv6) را به IP تبدیل می‌کند.
-    برای نام‌های دامنه‌ای None برمی‌گرداند."""
-    text = (host or "").strip().strip("[]").rstrip(".").lower()
-    if not text:
-        return None
-    try:
-        ip = ipaddress.ip_address(text)
-    except ValueError:
-        ip = None
-    if ip is not None:
-        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-            return ip.ipv4_mapped
-        return ip
-    # فرم‌های عددی جایگزین IPv4 که getaddrinfo/inet_aton به‌صورت IP تفسیر می‌کنند:
-    # عدد صحیح دهدهی (2130706433)، هگز (0x7f000001) و بخش‌های هشت‌مبنا (0177.0.0.1)
-    if re.fullmatch(r"[0-9a-fx.]+", text) and any(ch.isdigit() for ch in text):
-        try:
-            return ipaddress.IPv4Address(socket.inet_aton(text))
-        except OSError:
-            return None
-    return None
-
-
-def _ip_violation(ip) -> str | None:
-    if ip.is_loopback:
-        return "loopback address"
-    if ip.is_private:
-        return "private address"
-    if ip.is_link_local:
-        return "link-local address"
-    if ip.is_multicast:
-        return "multicast address"
-    if ip.is_unspecified:
-        return "unspecified address"
-    if ip.is_reserved:
-        return "reserved address"
-    return None
-
-
-def _resolve_name(host: str) -> str:
-    name = (host or "").strip().rstrip(".")
-    if name and not name.isascii():
-        try:
-            return name.encode("idna").decode("ascii")
-        except (UnicodeError, ValueError):
-            return name
-    return name
-
-
-def _ips_from_getaddrinfo(infos) -> list:
-    ips = []
-    for info in infos:
-        ip = parse_ip_literal(str(info[4][0]))
-        if ip is not None and ip not in ips:
-            ips.append(ip)
-    return ips
-
-
-async def resolve_host_ips(host: str, port: int) -> list:
-    """DNS را حل می‌کند و همهٔ IPهای یکتا را برمی‌گرداند (بدون کش؛ هر اتصال حل تازه)."""
-    loop = asyncio.get_running_loop()
-    infos = await loop.getaddrinfo(_resolve_name(host), port, type=socket.SOCK_STREAM)
-    return _ips_from_getaddrinfo(infos)
-
-
-def resolve_host_ips_sync(host: str, port: int) -> list:
-    """نسخهٔ همگام resolve_host_ips برای کلاینت‌های سوکت خام."""
-    infos = socket.getaddrinfo(_resolve_name(host), port, type=socket.SOCK_STREAM)
-    return _ips_from_getaddrinfo(infos)
-
-
 @dataclass(frozen=True)
 class ScopeGuard:
     scheme: str
@@ -185,12 +109,15 @@ class ScopeGuard:
     port: int
     allowed_path_prefixes: tuple[str, ...]
     allow_subdomains: bool = False
+    network_policy: NetworkAccessPolicy | None = None
 
     @classmethod
     def from_target(
         cls,
         target_url: str,
         scope_config: dict | None = None,
+        *,
+        network_policy: NetworkAccessPolicy | None = None,
     ) -> "ScopeGuard":
         config = scope_config or {}
         normalized_target = add_scheme_if_missing(target_url)
@@ -232,7 +159,24 @@ class ScopeGuard:
             port=port,
             allowed_path_prefixes=prefixes,
             allow_subdomains=allow_subdomains,
+            network_policy=network_policy,
         )
+
+    def effective_network_policy(self) -> NetworkAccessPolicy:
+        if self.network_policy is not None:
+            return self.network_policy
+        from core.network_policy import default_policy_for_host
+
+        return default_policy_for_host(self.host)
+
+    def validate_raw_destination(self, host: str, port: int, tls: bool | None = None) -> None:
+        normalized = normalize_url_host(host)
+        if tls is True and self.scheme != "https":
+            raise ScopeViolation(f"TLS not allowed for non-HTTPS scope ({self.scheme})")
+        if port != self.port:
+            raise ScopeViolation(f"Port out of scope for raw socket: {port} (expected {self.port})")
+        if not self._host_matches(normalized):
+            raise ScopeViolation(f"Host out of scope for raw socket: {normalized}")
 
     def _host_matches(self, host: str) -> bool:
         if host == self.host:
@@ -242,35 +186,6 @@ class ScopeGuard:
             self.allow_subdomains
             and host.endswith("." + self.host)
         )
-
-    def validate_resolved_ip(self, ip):
-        """
-        IP مقصدِ حل‌شده از DNS را در برابر سیاست اسکوپ اعتبارسنجی می‌کند و IP نرمال‌شده را برمی‌گرداند.
-        IPهای خصوصی/لوپ‌بک/لینک‌لایک فقط وقتی مجازند که خودشان صریحاً در اسکوپ باشند
-        (مثل تارگت لب با IP تحت‌اللفظی 127.0.0.1 یا localhost).
-        """
-        parsed = (
-            ip
-            if isinstance(ip, (ipaddress.IPv4Address, ipaddress.IPv6Address))
-            else parse_ip_literal(str(ip))
-        )
-        if parsed is None:
-            raise ScopeViolation(f"Unparseable resolved address: {ip!r}")
-        if isinstance(parsed, ipaddress.IPv6Address) and parsed.ipv4_mapped is not None:
-            parsed = parsed.ipv4_mapped
-
-        scope_ip = parse_ip_literal(self.host)
-        if scope_ip is not None and parsed == scope_ip:
-            return parsed
-        if self.host == "localhost" and parsed.is_loopback:
-            return parsed
-
-        reason = _ip_violation(parsed)
-        if reason:
-            raise ScopeViolation(
-                f"Resolved address {parsed} is a {reason} and is not explicitly in scope"
-            )
-        return parsed
 
     def _path_matches(self, path: str) -> bool:
         for prefix in self.allowed_path_prefixes:

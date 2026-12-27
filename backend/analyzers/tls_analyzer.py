@@ -1,6 +1,5 @@
 import ipaddress
 import json
-import socket
 import ssl
 from datetime import UTC, datetime
 from urllib.parse import urlparse
@@ -18,7 +17,12 @@ from analyzers.base import (
     ScanPhase,
     Severity,
 )
-from core.scan_policy import resolve_host_ips_sync
+from core.network_policy import (
+    NetworkAccessPolicy,
+    Resolver,
+    connect_validated_socket,
+    default_policy_for_host,
+)
 
 OLD_TLS_VERSIONS = {
     "SSLv2",
@@ -33,9 +37,10 @@ def tls_handshake(
     port: int,
     timeout: float,
     verify: bool,
-    validated_ip: str | None = None,
+    policy: NetworkAccessPolicy | None = None,
+    dns_resolver: Resolver | None = None,
 ) -> dict:
-    """انجام handshake و دریافت اطلاعات پروتکل و گواهی."""
+    """Handshake TLS به IP اعتبارسنجی‌شده توسط policy با حفظ SNI (server_hostname)."""
     if verify:
         context = ssl.create_default_context()
     else:
@@ -43,30 +48,31 @@ def tls_handshake(
         context.check_hostname = False
         context.verify_mode = ssl.CERT_NONE
 
-    with socket.create_connection(
-        (validated_ip or host, port),
+    policy = policy or default_policy_for_host(host)
+    raw_socket = connect_validated_socket(
+        host,
+        port,
+        policy,
         timeout=timeout,
-    ) as raw_socket:
+        dns_resolver=dns_resolver,
+    )
+    try:
         raw_socket.settimeout(timeout)
-
-        with context.wrap_socket(
-            raw_socket,
-            server_hostname=host,
-        ) as tls_socket:
+        with context.wrap_socket(raw_socket, server_hostname=host) as tls_socket:
             cert_der = tls_socket.getpeercert(binary_form=True)
-
             if not cert_der:
-                raise ValueError(
-                    "Server did not provide a TLS certificate"
-                )
-
+                raise ValueError("Server did not provide a TLS certificate")
             cipher = tls_socket.cipher()
-
             return {
                 "version": tls_socket.version() or "",
                 "cipher": cipher[0] if cipher else "",
                 "cert_der": cert_der,
             }
+    finally:
+        try:
+            raw_socket.close()
+        except Exception:
+            pass
 
 
 def get_san_names(
@@ -196,18 +202,13 @@ class TlsAnalyzer(BaseAnalyzer):
         if not host:
             raise ValueError("HTTPS target has no hostname")
 
-        port = parsed.port or 443
+        session_scope = getattr(session, "scope", None)
+        session_policy = None
+        if session_scope is not None:
+            session_scope.validate_url(target_url)
+            session_policy = session_scope.effective_network_policy()
 
-        # DNS در برابر ScopeGuard اعتبارسنجی می‌شود و اتصال به IP پین‌شده می‌رود؛
-        # SNI و بررسی گواهی همچنان روی نام اصلی می‌مانند.
-        scope = getattr(session, "scope", None)
-        validated_ip = None
-        if scope is not None:
-            resolved_ips = resolve_host_ips_sync(host, port)
-            if not resolved_ips:
-                raise ValueError(f"DNS resolution returned no addresses for {host}")
-            validated = [scope.validate_resolved_ip(ip) for ip in resolved_ips]
-            validated_ip = str(validated[0])
+        port = parsed.port or 443
 
         # ابتدا بدون اعتبارسنجی متصل می‌شویم تا بتوانیم
         # گواهی نامعتبر را نیز برای تحلیل دریافت کنیم.
@@ -216,7 +217,7 @@ class TlsAnalyzer(BaseAnalyzer):
             port=port,
             timeout=self.timeout,
             verify=False,
-            validated_ip=validated_ip,
+            policy=session_policy,
         )
 
         cert = x509.load_der_x509_certificate(
@@ -241,7 +242,7 @@ class TlsAnalyzer(BaseAnalyzer):
                 port=port,
                 timeout=self.timeout,
                 verify=True,
-                validated_ip=validated_ip,
+                policy=session_policy,
             )
             verification_status = "verified"
             verification_error = ""

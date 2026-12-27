@@ -1,19 +1,19 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from enum import StrEnum
+from enum import Enum
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import httpx
 
 
-class ScanPhase(StrEnum):
+class ScanPhase(str, Enum):  # noqa: UP042  # keep str(member) unchanged (StrEnum would alter string format)
     DISCOVERY = "discovery"
     ANALYSIS = "analysis"
     VULN_TESTING = "vuln_testing"
 
 
-class Severity(StrEnum):
+class Severity(str, Enum):  # noqa: UP042  # keep str(member) unchanged (StrEnum would alter string format)
     CRITICAL = "critical"
     HIGH = "high"
     MEDIUM = "medium"
@@ -21,7 +21,7 @@ class Severity(StrEnum):
     INFO = "info"
 
 
-class Confidence(StrEnum):
+class Confidence(str, Enum):  # noqa: UP042  # keep str(member) unchanged (StrEnum would alter string format)
     CERTAIN = "certain"
     FIRM = "firm"
     TENTATIVE = "tentative"
