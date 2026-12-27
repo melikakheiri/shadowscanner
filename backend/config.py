@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
     app_name: str = "SHADOWSCAN"
-    app_version: str = "0.3.0"
+    app_version: str = "1.1.0"
     debug: bool = False
 
     # محیط اجرا: development | testing | production
