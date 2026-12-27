@@ -192,7 +192,7 @@ class WafBypassAnalyzer(BaseAnalyzer):
             except Exception:
                 continue
             plain_blocked = status_of(plain) in BLOCKED_STATUSES
-            plain_error = bool(ERROR_RE.search(body_of(plain)))
+
             for variant in WAF_VARIANTS:
                 try:
                     response = await fetch_target(session, target, variant)
