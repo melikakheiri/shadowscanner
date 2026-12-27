@@ -403,6 +403,34 @@ CATEGORY_RUBRICS: dict[str, Rubric] = {
             "Transfer-Encoding را رد کنید، HTTP/2 بین لایه‌ها استفاده کنید و سرورها/پروکسی‌ها را به‌روز نگه دارید."
         ),
     ),
+    # ── دور پنجم: تست‌های تهاجمی ──
+    "default_credentials": Rubric(
+        category="default_credentials",
+        severity=Severity.CRITICAL,
+        cwe_id="CWE-798",
+        cvss_score=9.8,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+        impact="ورود کامل به سیستم با رمز پیش‌فرض؛ معمولاً دسترسی مدیریتی.",
+        remediation="رمزهای پیش‌فرض را در نصب اجباری به تغییر وادارید، حساب‌های پیش‌فرض را غیرفعال کنید و سیاست رمز قوی + قفل موقت داشته باشید.",
+    ),
+    "dos_limits": Rubric(
+        category="dos_limits",
+        severity=Severity.MEDIUM,
+        cwe_id="CWE-400",
+        cvss_score=5.3,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+        impact="مصرف حافظه/CPU با درخواست بزرگ یا تودرتو → قطعی سرویس.",
+        remediation="حداکثر اندازه‌ی بدنه، عمق JSON، غیرفعال‌کردن DTD/موجودیت XML و محدودیت طول پارامتر را تنظیم کنید.",
+    ),
+    "xss_stored": Rubric(
+        category="xss_stored",
+        severity=Severity.HIGH,
+        cwe_id="CWE-79",
+        cvss_score=8.0,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:L/UI:R/S:C/C:H/I:H/A:N",
+        impact="اجرای اسکریپت در مرورگر همه‌ی بازدیدکنندگان (سرقت نشست، دستکاری، بدافزار).",
+        remediation="خروجی را هنگام نمایش کدگذاری کنید (نه فقط هنگام ذخیره)، از sanitizer مجاز برای HTML استفاده کنید و CSP سخت‌گیرانه بگذارید.",
+    ),
     "sensitive_file_exposure": Rubric(
         category="sensitive_file_exposure",
         severity=Severity.HIGH,

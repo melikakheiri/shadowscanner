@@ -1,10 +1,8 @@
 """
 آنالایزر HTTP Request Smuggling (CWE-444) — فقط با تأیید صریح.
 
-شرط اجرا (هر دو لازم است):
-  • پروفایل اسکن اجازه‌ی تست فعال بدهد (lab-active)
-  • در تنظیمات اسکن «request_smuggling»: true آمده باشد
-این تست عمداً پیش‌فرضِ خاموش دارد چون می‌تواند روی زنجیره‌ی پروکسیِ واقعی اثر بگذارد.
+شرط اجرا: پروفایل اسکن اجازه‌ی تست فعال بدهد (lab-active).
+برای خاموش‌کردن، در تنظیمات اسکن «request_smuggling»: false بگذارید.
 
 روش (مانند Burp Scanner):
   برای هر پروب، یک اتصال خام به میزبان/پورت هدف باز می‌شود؛ درخواستی با هدرهای
@@ -79,8 +77,8 @@ class RequestSmugglingAnalyzer(BaseAnalyzer):
         if not active_allowed(session):
             logger.info("request_smuggling: پروفایل «%s» اجازه تست فعال ندارد.", profile_name(session))
             return []
-        if config.get("request_smuggling") is not True:
-            logger.info("request_smuggling: غیرفعال (برای اجرا config.request_smuggling=true لازم است).")
+        if config.get("request_smuggling") is False:
+            logger.info("request_smuggling: با تنظیم صریح غیرفعال شد.")
             return []
 
         scope = getattr(session, "scope", None)

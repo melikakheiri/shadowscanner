@@ -31,6 +31,7 @@ STEP_RE = re.compile(r"(step|confirm|payment|checkout|complete|finish|verify)", 
 CACHE_HEADERS = ("x-cache", "age", "cf-cache-status", "x-cache-lookup", "x-served-by", "via")
 UNKEYED_HEADER = "X-Forwarded-Host"
 PROBE = "shadowscan-cache-probe.example"
+RACE_REQUESTS = 10
 
 
 class BusinessLogicAnalyzer(BaseAnalyzer):
@@ -69,12 +70,12 @@ class BusinessLogicAnalyzer(BaseAnalyzer):
                 async def send():
                     return await session.request("POST", form["url"], data={**data, race_field: "SHSRACE1"}, follow_redirects=False)
                 try:
-                    responses = await asyncio.gather(send(), send(), return_exceptions=True)
+                    responses = await asyncio.gather(*[send() for _ in range(RACE_REQUESTS)], return_exceptions=True)
                 except Exception:
                     responses = []
                 ok = [r for r in responses if not isinstance(r, Exception) and status_of(r) < 400]
-                if len(ok) == 2:
-                    findings.append(self._finding(target_url, form["url"], "race_condition", "CWE-362", Severity.MEDIUM, Confidence.TENTATIVE, "دو درخواست هم‌زمان با کد یکسان هر دو پذیرفته شدند؛ اگر کد یک‌بارمصرف است، احتمال Race Condition (دستی بررسی کنید)."))
+                if len(ok) >= 2:
+                    findings.append(self._finding(target_url, form["url"], "race_condition", "CWE-362", Severity.HIGH, Confidence.FIRM, f"{len(ok)} از {RACE_REQUESTS} درخواست هم‌زمان با کد یکسان پذیرفته شد؛ منبع یک‌بارمصرف بدون قفل/idthempotency است."))
 
         for url in [u for u in context.discovered_urls if STEP_RE.search(u.split("://", 1)[-1])][:3]:
             try:
