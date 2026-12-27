@@ -75,7 +75,7 @@ class BlindCommandInjectionAnalyzer(BaseAnalyzer):
                 for payload in _all_payloads:
                     before = len(listener.hits)
                     try:
-                        response = await fetch_target(session, target, payload)
+                        await fetch_target(session, target, payload)
                     except Exception:
                         continue
                     time.sleep(DELAY)

@@ -12,7 +12,6 @@ echo نشانگر است و حذف می‌شود؛ payloadهای blind فقط ca
 from __future__ import annotations
 
 import asyncio
-import html
 import os
 import re
 import subprocess

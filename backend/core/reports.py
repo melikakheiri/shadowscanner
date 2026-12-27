@@ -147,6 +147,7 @@ def _csv_safe(value) -> str:
 
 def render_html(scan: dict, findings: list) -> str:
     summary = report_summary(scan, findings)
+    e = html.escape
     completion = summary.get("completion") or {}
     completion_html = ""
     if completion:
@@ -155,7 +156,6 @@ def render_html(scan: dict, findings: list) -> str:
             f"اسکن‌شده: {e(str(completion.get('files_scanned')))} · ناموفق: {e(str(completion.get('files_failed')))} · "
             f"ردشده: {e(str(completion.get('skipped_files')))}</div>"
         )
-    e = html.escape
     rows = []
     details = []
 

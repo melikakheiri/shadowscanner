@@ -246,5 +246,43 @@ class ApiKeyGenerationTests(unittest.TestCase):
         self.assertFalse(check_api_key(a, b))
 
 
+class ReportCompletionTests(unittest.TestCase):
+    def test_report_summary_and_html_include_completion(self):
+        from datetime import datetime, timedelta, timezone
+
+        from core.reports import render_html, report_summary
+
+        started = datetime.now(timezone.utc)
+        scan = {
+            "id": "scan-1",
+            "target_id": None,
+            "scan_type": "source",
+            "status": "partial",
+            "started_at": started,
+            "completed_at": started + timedelta(seconds=42),
+            "config": {
+                "source": {
+                    "status": "partial",
+                    "files_discovered": 10,
+                    "files_scanned": 7,
+                    "files_failed": 2,
+                    "skipped_files": 1,
+                    "timeouts": 1,
+                    "parse_errors": 1,
+                    "decode_errors": 0,
+                    "long_lines_chunked": 3,
+                    "findings": 5,
+                    "duration_ms": 42000,
+                }
+            },
+        }
+        summary = report_summary(scan, [])
+        self.assertEqual(summary["completion"]["status"], "partial")
+        self.assertEqual(summary["duration_seconds"], 42.0)
+        html_text = render_html(scan, [])
+        self.assertIn("وضعیت تکمیل", html_text)
+        self.assertIn("partial", html_text)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
