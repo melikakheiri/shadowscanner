@@ -1,5 +1,4 @@
 import pathlib
-import re
 
 root = pathlib.Path(__file__).resolve().parents[2]
 B = root / "backend"

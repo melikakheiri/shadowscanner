@@ -35,7 +35,7 @@ const state = {
   sourceDetail: null,
   chat: { messages: [], suggestions: [], pending: false },
   terminalLogs: [
-    { text: 'Initializing ShadowScanner v1.1.0...', ok: false },
+    { text: 'Initializing ShadowScanner v1.1.1...', ok: false },
     { text: 'Local rule-based profile loaded', ok: false },
     { text: 'Checking analyzer modules ........ [OK]', ok: true },
   ],

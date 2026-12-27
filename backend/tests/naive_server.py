@@ -39,7 +39,7 @@ async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> 
             if match:
                 try:
                     body = await reader.readexactly(int(match.group(1)))
-                except (asyncio.IncompleteReadError, asyncio.TimeoutError):
+                except (TimeoutError, asyncio.IncompleteReadError):
                     break
             request = text + body.decode("latin-1", "replace")
             if "shadowscan-smug" in request or text.startswith("GPOST"):

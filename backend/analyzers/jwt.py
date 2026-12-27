@@ -247,7 +247,7 @@ class JwtAnalyzer(BaseAnalyzer):
             for url in tested_urls:
                 if cookie_name is None:
                     break  # توکن در بدنه بوده؛ محل استفاده مشخص نیست
-                cookie_header = lambda value: {"Cookie": f"{cookie_name}={value}"}  # noqa: E731
+                cookie_header = lambda value, _cookie_name=cookie_name: {"Cookie": f"{_cookie_name}={value}"}  # noqa: E731
                 auth = await self._fetch(session, url, cookie_header(token))
                 none_resp = await self._fetch(session, url, cookie_header(unsigned_variant(token)))
                 tampered = await self._fetch(session, url, cookie_header(tampered_variant(token)))

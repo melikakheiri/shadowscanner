@@ -293,7 +293,8 @@ def build_lab_app():
     @app.get("/ping")
     def ping(host: str = "127.0.0.1"):
         """عمداً ناامن: ورودی به پوسته می‌رسد (Command Injection)."""
-        import re as _re, urllib.request
+        import re as _re
+        import urllib.request
         m = _re.search(r"(http://[\w.\-]+:\d+/ssrf-[0-9a-f]+)", host)
         if m:
             try:

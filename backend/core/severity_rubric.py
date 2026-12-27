@@ -236,7 +236,7 @@ CATEGORY_RUBRICS: dict[str, Rubric] = {
         cvss_score=8.6,
         cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
         impact="دور زدن ورود و خواندن دایرکتوری سازمان (LDAP) با تزریق فیلتر.",
-        remediation="کاراکترهای ( ) * \ ' و NUL را escape/رد کنید و از پارامترهای LDAP.escape_filter استفاده کنید.",
+        remediation=r"کاراکترهای ( ) * \ ' و NUL را escape/رد کنید و از پارامترهای LDAP.escape_filter استفاده کنید.",
     ),
     "ssti": Rubric(
         category="ssti",
@@ -599,15 +599,6 @@ CATEGORY_RUBRICS: dict[str, Rubric] = {
         impact="افشای صفحه خطای تعاملی/اطلاعات داخلی؛ در برخی چارچوب‌ها تا اجرای کد.",
         remediation="Debug را تنها در توسعه فعال کنید و مقدارش را از متغیر محیطی بخوانید.",
     ),
-    "ssti": Rubric(
-        category="ssti",
-        severity=Severity.HIGH,
-        cwe_id="CWE-1336",
-        cvss_score=8.1,
-        cvss_vector="CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
-        impact="تزریق قالب و در بسیاری از موتورها اجرای کد سمت سرور.",
-        remediation="قالب را در فایل نگه دارید و داده کاربر را فقط به‌صورت متغیر پاس دهید.",
-    ),
     "insecure_jwt": Rubric(
         category="insecure_jwt",
         severity=Severity.HIGH,
@@ -652,7 +643,7 @@ CWE_SEVERITY: dict[str, Severity] = {
     "CWE-327": Severity.MEDIUM,    # weak crypto
     "CWE-338": Severity.MEDIUM,    # insecure random
     "CWE-489": Severity.MEDIUM,    # debug mode enabled
-    "CWE-1336": Severity.HIGH,     # template injection
+    "CWE-1336": Severity.CRITICAL,  # template injection (هم‌ارز با روبریک ssti)
     "CWE-347": Severity.HIGH,      # improper JWT verification
     "CWE-98": Severity.CRITICAL,   # file inclusion
 }

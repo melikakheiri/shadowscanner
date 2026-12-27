@@ -19,7 +19,13 @@ if BACKEND_DIR not in sys.path:
 from analyzers.access_control import AccessControlAnalyzer  # noqa: E402
 from analyzers.base import ScanContext  # noqa: E402
 from analyzers.business_logic import BusinessLogicAnalyzer  # noqa: E402
-from analyzers.injection_misc import DeserializationAnalyzer, GraphQLAnalyzer, PostMessageAnalyzer, PrototypePollutionAnalyzer, SstiLfiAnalyzer  # noqa: E402
+from analyzers.injection_misc import (  # noqa: E402
+    DeserializationAnalyzer,
+    GraphQLAnalyzer,
+    PostMessageAnalyzer,
+    PrototypePollutionAnalyzer,
+    SstiLfiAnalyzer,
+)
 from analyzers.session_auth import SessionAuthAnalyzer  # noqa: E402
 from analyzers.sqli_extra import NoSqlInjectionAnalyzer, SqlOobAnalyzer, WafBypassAnalyzer  # noqa: E402
 from analyzers.sqli_surfaces import SqlSurfacesAnalyzer  # noqa: E402
@@ -141,7 +147,7 @@ def test_surfaces() -> None:
     check("surfaces: مسیر URL", any("مسیر URL" in t for t in titles))
     check("surfaces: sort", any("sort" in t for t in titles))
     check("surfaces: دور زدن لاگین", any("فرم لاگین" in t for t in titles), str(titles))
-    check("surfaces: LDAP", any("LDAP" in t and f.cwe_id == "CWE-90" for t, f in zip(titles, findings)))
+    check("surfaces: LDAP", any("LDAP" in t and f.cwe_id == "CWE-90" for t, f in zip(titles, findings, strict=False)))
     safe = FakeSession(handler, allow_active=False)
     check("surfaces: پروفایل safe درخواست نمی‌فرستد", run(SqlSurfacesAnalyzer().analyze(TARGET, context, safe)) == [] and safe.calls == [])
 
@@ -161,7 +167,8 @@ def test_extra() -> None:
                 return FakeResponse(403, "blocked by WAF")
             if "'" in q:
                 return FakeResponse(200, SQLERR)
-        import re as _re, urllib.request
+        import re as _re
+        import urllib.request
         m = _re.search(r"(http://[\w.\-]+:\d+/ssrf-[0-9a-f]+)", q)
         if m:
             def fetch():

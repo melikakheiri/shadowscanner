@@ -80,7 +80,7 @@ def config_to_flow(cfg: dict) -> dict:
 
 
 def _basic_header(username: str, password: str) -> str:
-    raw = f"{username}:{password}".encode("utf-8")
+    raw = f"{username}:{password}".encode()
     return "Basic " + base64.b64encode(raw).decode("ascii")
 
 

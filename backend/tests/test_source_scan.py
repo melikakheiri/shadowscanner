@@ -21,8 +21,8 @@ if BACKEND_DIR not in sys.path:
 
 from core.source_inventory import (  # noqa: E402
     MAX_FILES,
-    build_inventory,
     _matches_ignore,
+    build_inventory,
 )
 from core.source_rules import RULES, rules_for, rules_summary  # noqa: E402
 from core.source_scanner import scan_path  # noqa: E402

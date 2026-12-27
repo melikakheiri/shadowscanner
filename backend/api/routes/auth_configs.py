@@ -94,7 +94,7 @@ async def create_auth_config(
     try:
         normalized = config_to_flow(data.model_dump())
     except AuthFlowError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     row = AuthConfig(
         target_id=data.target_id,
@@ -153,7 +153,7 @@ async def update_auth_config(
             }
         )
     except AuthFlowError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     await session.commit()
     await session.refresh(row)

@@ -10,7 +10,6 @@ from analyzers.base import (
     Severity,
 )
 
-
 SESSION_COOKIE_NAMES = {
     "session",
     "sessionid",

@@ -18,10 +18,17 @@ if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
 from analyzers.base import ScanContext  # noqa: E402
-
 from analyzers.csrf import CsrfAnalyzer, has_csrf_token, samesite_protection  # noqa: E402
 from analyzers.host_header import PROBE_HOST, HostHeaderInjectionAnalyzer  # noqa: E402
-from analyzers.jwt import JwtAnalyzer, decode_token, extract_tokens, guess_secret, sign_hs, tampered_variant, unsigned_variant  # noqa: E402
+from analyzers.jwt import (  # noqa: E402
+    JwtAnalyzer,
+    decode_token,
+    extract_tokens,
+    guess_secret,
+    sign_hs,
+    tampered_variant,
+    unsigned_variant,
+)
 from analyzers.path_traversal import PathTraversalAnalyzer  # noqa: E402
 from core.poc_templates import has_template  # noqa: E402
 from core.severity_rubric import get_rubric  # noqa: E402

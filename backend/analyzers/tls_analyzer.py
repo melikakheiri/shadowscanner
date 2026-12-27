@@ -2,7 +2,7 @@ import ipaddress
 import json
 import socket
 import ssl
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from urllib.parse import urlparse
 
 import httpx
@@ -18,7 +18,7 @@ from analyzers.base import (
     ScanPhase,
     Severity,
 )
-
+from core.scan_policy import resolve_host_ips_sync
 
 OLD_TLS_VERSIONS = {
     "SSLv2",
@@ -33,6 +33,7 @@ def tls_handshake(
     port: int,
     timeout: float,
     verify: bool,
+    validated_ip: str | None = None,
 ) -> dict:
     """انجام handshake و دریافت اطلاعات پروتکل و گواهی."""
     if verify:
@@ -43,7 +44,7 @@ def tls_handshake(
         context.verify_mode = ssl.CERT_NONE
 
     with socket.create_connection(
-        (host, port),
+        (validated_ip or host, port),
         timeout=timeout,
     ) as raw_socket:
         raw_socket.settimeout(timeout)
@@ -197,6 +198,17 @@ class TlsAnalyzer(BaseAnalyzer):
 
         port = parsed.port or 443
 
+        # DNS در برابر ScopeGuard اعتبارسنجی می‌شود و اتصال به IP پین‌شده می‌رود؛
+        # SNI و بررسی گواهی همچنان روی نام اصلی می‌مانند.
+        scope = getattr(session, "scope", None)
+        validated_ip = None
+        if scope is not None:
+            resolved_ips = resolve_host_ips_sync(host, port)
+            if not resolved_ips:
+                raise ValueError(f"DNS resolution returned no addresses for {host}")
+            validated = [scope.validate_resolved_ip(ip) for ip in resolved_ips]
+            validated_ip = str(validated[0])
+
         # ابتدا بدون اعتبارسنجی متصل می‌شویم تا بتوانیم
         # گواهی نامعتبر را نیز برای تحلیل دریافت کنیم.
         observed = tls_handshake(
@@ -204,6 +216,7 @@ class TlsAnalyzer(BaseAnalyzer):
             port=port,
             timeout=self.timeout,
             verify=False,
+            validated_ip=validated_ip,
         )
 
         cert = x509.load_der_x509_certificate(
@@ -219,7 +232,7 @@ class TlsAnalyzer(BaseAnalyzer):
 
         not_before = cert.not_valid_before_utc
         not_after = cert.not_valid_after_utc
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         # اعتبارسنجی مستقل با Trust Store پیش‌فرض سیستم.
         try:
@@ -228,6 +241,7 @@ class TlsAnalyzer(BaseAnalyzer):
                 port=port,
                 timeout=self.timeout,
                 verify=True,
+                validated_ip=validated_ip,
             )
             verification_status = "verified"
             verification_error = ""

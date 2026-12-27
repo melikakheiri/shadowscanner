@@ -8,6 +8,21 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+import models.engagement  # noqa: F401
+import models.fingerprint  # noqa: F401
+
+# مدل‌های جدید را صریح import می‌کنیم تا create_all آن‌ها را بسازد
+from api.routes.assistant import router as assistant_router
+from api.routes.auth_configs import router as auth_configs_router
+from api.routes.engagements import router as engagements_router
+from api.routes.findings import router as findings_router
+from api.routes.fingerprints import router as fingerprints_router
+from api.routes.reports import router as reports_router
+from api.routes.scans import router as scans_router
+from api.routes.source_scans import router as source_scans_router
+from api.routes.targets import router as targets_router
+from api.routes.triage import router as triage_router
+from api.routes.ws import router as ws_router
 from config import get_settings
 from core.api_auth import ApiKeyMiddleware
 from models.database import close_db, init_db
@@ -21,6 +36,9 @@ settings = get_settings()
 async def lifespan(app: FastAPI):
     # Startup
     settings.enforce_production_config()
+    from core.crypto import check_key_configuration
+
+    check_key_configuration(settings)
     await init_db(settings.database_url)
     reports_dir = Path(settings.reports_dir)
     if not reports_dir.is_absolute():
@@ -49,7 +67,12 @@ app.add_middleware(ApiKeyMiddleware, api_key=settings.api_key)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
-    allow_origin_regex=None if settings.is_production else r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
+    # در production فقط originهای صریح CORS_ORIGINS مجازند؛ رگکس «هر پورت لوکال» فقط برای توسعه است.
+    allow_origin_regex=(
+        None
+        if settings.is_production
+        else r"https?://(localhost|127\.0\.0\.1)(:\d+)?"
+    ),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -79,25 +102,15 @@ async def normalize_windows_path(request, call_next):
 
 
 # ── روت‌ها ──────────────────────────────────
-from api.routes.findings import router as findings_router
-from api.routes.scans import router as scans_router
-from api.routes.targets import router as targets_router
-# [SHADOWSCAN-PATCH] فاز ۳: تریاژ یافته‌ها
-from api.routes.triage import router as triage_router
-# [SHADOWSCAN-PATCH] فاز ۴: اسکن سورس‌کد
-from api.routes.source_scans import router as source_scans_router
-# [SHADOWSCAN-PATCH] فاز ۶: دستیار قاعده‌ای (بدون API)
-from api.routes.assistant import router as assistant_router
-# [SHADOWSCAN-PATCH] تکمیل فیچرهای ناقص
-from api.routes.auth_configs import router as auth_configs_router
-from api.routes.reports import router as reports_router
-from api.routes.fingerprints import router as fingerprints_router
-from api.routes.engagements import router as engagements_router
-from api.routes.ws import router as ws_router
 
-# مدل‌های جدید را صریح import می‌کنیم تا create_all آن‌ها را بسازد
-import models.fingerprint  # noqa: E402,F401
-import models.engagement  # noqa: E402,F401
+
+# [SHADOWSCAN-PATCH] فاز ۶: دستیار قاعده‌ای (بدون API)
+
+# [SHADOWSCAN-PATCH] تکمیل فیچرهای ناقص
+
+# [SHADOWSCAN-PATCH] فاز ۴: اسکن سورس‌کد
+
+# [SHADOWSCAN-PATCH] فاز ۳: تریاژ یافته‌ها
 
 app.include_router(targets_router, prefix="/api/targets", tags=["Targets"])
 app.include_router(scans_router, prefix="/api/scans", tags=["Scans"])

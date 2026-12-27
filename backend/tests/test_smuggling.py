@@ -13,11 +13,12 @@ if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
     sys.path.insert(0, os.path.join(BACKEND_DIR, "tests"))
 
+from naive_server import start  # noqa: E402
+
 from analyzers.base import ScanContext  # noqa: E402
 from analyzers.request_smuggling import RequestSmugglingAnalyzer  # noqa: E402
 from core.scan_policy import ScopeGuard, get_scan_profile  # noqa: E402
 from core.scoped_http import ScopedHTTPClient  # noqa: E402
-from naive_server import start  # noqa: E402
 
 RESULTS: list[tuple[str, bool, str]] = []
 
@@ -46,7 +47,7 @@ def test_naive_and_strict() -> None:
     try:
         findings = asyncio.run(run_analyzer(port, {"request_smuggling": True}))
         cats = [f.category for f in findings]
-        check("smuggling: سرور ناامن → یافته قطعی", any(c == "request_smuggling" and f.confidence.value == "certain" for c, f in zip(cats, findings)), str([(f.title, f.confidence) for f in findings]))
+        check("smuggling: سرور ناامن → یافته قطعی", any(c == "request_smuggling" and f.confidence.value == "certain" for c, f in zip(cats, findings, strict=False)), str([(f.title, f.confidence) for f in findings]))
         check("smuggling: CWE-444/بحرانی", all(f.cwe_id == "CWE-444" and f.severity.value == "critical" for f in findings if f.confidence.value == "certain"))
         off = asyncio.run(run_analyzer(port, {"request_smuggling": False}))
         check("smuggling: با false خاموش می‌شود", off == [])

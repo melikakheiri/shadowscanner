@@ -54,12 +54,12 @@ class SlowlorisIndicatorAnalyzer(BaseAnalyzer):
         held = []
         try:
             for _ in range(2):
-                conn = RawConnection(scope.host, scope.port, tls, timeout=HOLD_SECONDS + 2)
+                conn = RawConnection(scope.host, scope.port, tls, timeout=HOLD_SECONDS + 2, scope=scope)
                 conn.connect()
                 conn.send(PARTIAL_HEAD.format(host=host_header).encode())
                 held.append(conn)
             start = time.monotonic()
-            normal = RawConnection(scope.host, scope.port, tls, timeout=6.0)
+            normal = RawConnection(scope.host, scope.port, tls, timeout=6.0, scope=scope)
             normal.connect()
             normal.send(f"GET / HTTP/1.1\r\nHost: {host_header}\r\n\r\n".encode())
             response = normal.read_response(timeout=6.0)

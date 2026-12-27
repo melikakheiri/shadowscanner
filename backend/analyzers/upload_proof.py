@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 from urllib.parse import urljoin
 
@@ -27,9 +28,6 @@ from core.probe_utils import active_allowed, body_of, post_forms, profile_name, 
 logger = logging.getLogger("shadowscan.analyzers.upload_proof")
 
 FIELD_NAMES = ("file", "upload", "attachment")
-PATH_RE = __import__("re").compile(r"[\w./-]*shadowscan-rce-[\w-]+\.(?:php|phtml|jsp|asp|aspx)", re.I) if False else None  # placeholder
-import re  # noqa: E402
-
 PATH_RE = re.compile(r"[\w./-]*shadowscan-rce-[\w-]+\.(?:php|phtml|jsp|asp|aspx|phar)", re.IGNORECASE)
 MAX_URLS = 3
 

@@ -7,7 +7,13 @@ import httpx
 
 from core.cancellation import ScanCancelled, evaluate_cancel_check
 from core.engagement import merge_marker_headers
-from core.scan_policy import ScanProfile, ScopeGuard
+from core.scan_policy import (
+    ScanProfile,
+    ScopeGuard,
+    ScopeViolation,
+    parse_ip_literal,
+    resolve_host_ips,
+)
 
 logger = logging.getLogger("shadowscan.scoped_http")
 
@@ -23,6 +29,58 @@ SENSITIVE_HEADERS = {
 
 class RedirectLimitExceeded(ValueError):
     """تعداد Redirectها از حد مجاز پروفایل بیشتر شده است."""
+
+
+class _PinnedDnsTransport(httpx.AsyncBaseTransport):
+    """
+    ترنسپورت واقعی شبکه با DNS پین‌شده (ضد DNS-rebinding):
+    نام میزبان برای هر درخواست یک بار حل می‌شود، همهٔ IPهای نتیجه اعتبارسنجی می‌شوند و
+    اتصال عیناً به اولین IP اعتبارسنجی‌شده برقرار می‌شود؛ حل نام دوم توسط کتابخانه انجام نمی‌شود.
+    هدر Host و SNI روی نام اصلی باقی می‌مانند تا بررسی گواهی/TLS درست انجام شود.
+    """
+
+    def __init__(self, scope: ScopeGuard, inner=None, verify: bool = False, resolver=None) -> None:
+        self._scope = scope
+        self._inner = inner if inner is not None else httpx.AsyncHTTPTransport(verify=verify, trust_env=False)
+        self._resolver = resolver
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        url = request.url
+        host = url.host or ""
+        port = url.port or (443 if url.scheme == "https" else 80)
+
+        if self._resolver is not None:
+            raw_ips = await self._resolver(host, port)
+            ips = []
+            for item in raw_ips or []:
+                parsed_ip = parse_ip_literal(str(item))
+                if parsed_ip is None:
+                    raise ScopeViolation(f"Resolver returned unparseable address for {host}: {item!r}")
+                ips.append(parsed_ip)
+        else:
+            ips = await resolve_host_ips(host, port)
+
+        if not ips:
+            raise httpx.ConnectError(f"DNS resolution returned no addresses for {host}", request=request)
+
+        validated = [self._scope.validate_resolved_ip(ip) for ip in ips]
+        chosen = validated[0]
+
+        display_host = host
+        if host and not host.isascii():
+            try:
+                display_host = host.encode("idna").decode("ascii")
+            except (UnicodeError, ValueError):
+                display_host = host
+        host_header = f"[{display_host}]" if ":" in display_host and not display_host.startswith("[") else display_host
+        if url.port is not None:
+            host_header = f"{host_header}:{url.port}"
+
+        request.url = url.copy_with(host=str(chosen))
+        request.headers["host"] = host_header
+        if url.scheme == "https":
+            request.extensions = {**request.extensions, "sni_hostname": display_host}
+        return await self._inner.handle_async_request(request)
 
 
 class ScopedHTTPClient:
@@ -49,6 +107,7 @@ class ScopedHTTPClient:
         transport: httpx.AsyncBaseTransport | None = None,
         rate_limit: float | None = None,
         max_concurrency: int | None = None,
+        dns_resolver=None,
     ) -> None:
         self.scope = scope
         self.profile = profile
@@ -74,7 +133,12 @@ class ScopedHTTPClient:
         }
 
         if transport is not None:
+            # درگاه تست: ترنسپورت تزریق‌شده (MockTransport) دست‌نخورده می‌ماند؛ مسیر واقعی شبکه همیشه پین‌شده است.
             client_kwargs["transport"] = transport
+        else:
+            client_kwargs["transport"] = _PinnedDnsTransport(
+                scope, verify=verify, resolver=dns_resolver
+            )
 
         self._client = httpx.AsyncClient(**client_kwargs)
 

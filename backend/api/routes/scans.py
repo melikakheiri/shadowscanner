@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel
@@ -103,7 +103,7 @@ async def start_scan(
             target=target.base_url,
         )
     except AuthorizationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     settings = get_settings()
 
@@ -184,7 +184,7 @@ async def cancel_scan(
         raise HTTPException(status_code=400, detail="Scan already finished")
 
     scan.status = "cancelled"
-    scan.completed_at = datetime.now(timezone.utc)
+    scan.completed_at = datetime.now(UTC)
     await session.commit()
 
     flagged = request_cancel(str(scan_id))

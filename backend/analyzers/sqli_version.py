@@ -24,7 +24,16 @@ from analyzers.base import (
     Severity,
 )
 from core.finding_factory import make_finding
-from core.probe_utils import MAX_REQUESTS, active_allowed, body_of, describe_request, fetch_target, has_testable_input, iter_targets, profile_name
+from core.probe_utils import (
+    MAX_REQUESTS,
+    active_allowed,
+    body_of,
+    describe_request,
+    fetch_target,
+    has_testable_input,
+    iter_targets,
+    profile_name,
+)
 
 logger = logging.getLogger("shadowscan.analyzers.sqli_version")
 
@@ -46,8 +55,6 @@ def extract_leak(body: str) -> str:
     match = IDENT_RE.search(body)
     if match and "@" in match.group(0):
         return match.group(0)
-    for candidate in VERSION_RE.findall(body):
-        pass
     m = None
     for m in VERSION_RE.finditer(body):
         text = m.group(2)

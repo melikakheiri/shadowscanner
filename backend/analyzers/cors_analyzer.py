@@ -10,7 +10,6 @@ from analyzers.base import (
     Severity,
 )
 
-
 CHECK_ORIGINS = (
     "https://shadowscan-check-a.invalid",
     "https://shadowscan-check-b.invalid",

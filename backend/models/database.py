@@ -1,8 +1,8 @@
 import asyncio
 import logging
 import os
+from collections.abc import AsyncGenerator
 from pathlib import Path
-from typing import AsyncGenerator
 
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
@@ -90,6 +90,26 @@ async def _init_engine_and_schema(database_url: str) -> None:
 
 async def init_db(database_url: str) -> None:
     global engine, _session_factory
+
+    # در production هیچ fallback خودکاری وجود ندارد: نه دیتابیس جاسازی‌شده، نه تعویض بی‌صدای دیتابیس.
+    try:
+        from config import get_settings as _get_settings
+
+        _is_production = bool(_get_settings().is_production)
+    except Exception:
+        _is_production = False
+    if _is_production:
+        try:
+            await _init_engine_and_schema(database_url)
+            return
+        except Exception as exc:
+            await close_db()
+            raise RuntimeError(
+                "Production database connection failed for the configured DATABASE_URL; "
+                "embedded/local fallback is disabled in production. "
+                f"Underlying error: {type(exc).__name__}: {exc}"
+            ) from exc
+
     try:
         await _init_engine_and_schema(database_url)
         return
@@ -101,7 +121,11 @@ async def init_db(database_url: str) -> None:
         )
         await close_db()
 
-    from core.local_fallback_db import autostart_enabled, find_local_tcp_database_url, get_embedded_pg_url
+    from core.local_fallback_db import (
+        autostart_enabled,
+        find_local_tcp_database_url,
+        get_embedded_pg_url,
+    )
 
     if autostart_enabled():
         candidates = []

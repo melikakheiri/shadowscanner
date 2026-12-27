@@ -4,12 +4,16 @@ from pathlib import Path
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+DEFAULT_DATABASE_URL = (
+    "postgresql+asyncpg://shadowscan:shadowscan123@localhost:5432/shadowscan"
+)
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
     app_name: str = "SHADOWSCAN"
-    app_version: str = "1.1.0"
+    app_version: str = "1.1.1"
     debug: bool = False
 
     # محیط اجرا: development | testing | production
@@ -17,9 +21,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
 
     # Database
-    database_url: str = (
-        "postgresql+asyncpg://shadowscan:shadowscan123@localhost:5432/shadowscan"
-    )
+    database_url: str = DEFAULT_DATABASE_URL
 
     # Scanner — این مقادیر واقعاً استفاده می‌شوند (core/limits.py)
     max_workers: int = 5
@@ -39,6 +41,8 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000"
     # کلید رمزگذاری سکرت‌ها در دیتابیس (AuthConfig.password)؛ خالی = فایل .secret_key
     secret_key: str = ""
+    # کلید Fernet صریح (اختیاری؛ اگر ست شود بر SECRET_KEY مشتق‌شده اولویت دارد و باید Fernet معتبر باشد)
+    fernet_key: str = ""
     # اجرای migration ها در startup (Alembic)؛ False = فقط create_all (پشتیبان)
     run_migrations: bool = True
 
@@ -81,14 +85,34 @@ class Settings(BaseSettings):
                 "API_KEY is empty; production requires an API key "
                 "(generate: python -m core.api_auth)"
             )
-        if self.uses_default_db_password:
+        if not self.database_url.strip():
+            errors.append(
+                "DATABASE_URL is not set; production requires an explicit DATABASE_URL"
+            )
+        elif self.database_url.strip() == DEFAULT_DATABASE_URL:
+            errors.append(
+                "DATABASE_URL is not explicitly configured (built-in development default detected); "
+                "set a production DATABASE_URL in the environment"
+            )
+        elif self.uses_default_db_password:
             errors.append(
                 "DATABASE_URL uses the known default password; "
                 "set a strong unique database password in production"
             )
-        if not self.secret_key.strip():
+        fernet_key = self.fernet_key.strip()
+        if fernet_key:
+            try:
+                from cryptography.fernet import Fernet
+
+                Fernet(fernet_key.encode("utf-8"))
+            except Exception:
+                errors.append(
+                    "FERNET_KEY is set but is not a valid Fernet key "
+                    "(generate: python -m core.crypto)"
+                )
+        elif not self.secret_key.strip():
             errors.append(
-                "SECRET_KEY is not set; production requires an explicit SECRET_KEY "
+                "SECRET_KEY/FERNET_KEY is not set; production requires an explicit encryption key "
                 "(generate: python -m core.crypto) — auto-generated file keys are not used in production"
             )
         if "*" in [origin.strip() for origin in self.cors_origins.split(",")]:

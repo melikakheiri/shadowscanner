@@ -1,12 +1,11 @@
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
-
 
 # داخل Docker مسیر /app/test_certs است؛ بیرون از Docker پوشه‌ی کنار همین فایل
 # (قبلاً مسیر کانتینر هاردکد شده بود و اسکریپت روی host کار نمی‌کرد).
@@ -21,7 +20,7 @@ private_key = rsa.generate_private_key(
     key_size=2048,
 )
 
-now = datetime.now(timezone.utc)
+now = datetime.now(UTC)
 
 subject = issuer = x509.Name(
     [

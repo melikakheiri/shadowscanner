@@ -14,7 +14,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config import get_settings
-from core.reports import REPORT_FORMATS, render_csv, render_html, render_json, render_sarif, report_filename, report_summary
+from core.reports import (
+    REPORT_FORMATS,
+    render_csv,
+    render_html,
+    render_json,
+    render_sarif,
+    report_filename,
+    report_summary,
+)
 from models.database import get_session
 from models.schemas import Evidence, Finding, Report, Scan
 

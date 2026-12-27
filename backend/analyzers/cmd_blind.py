@@ -23,7 +23,15 @@ from analyzers.base import (
 )
 from analyzers.ssrf import CallbackListener
 from core.finding_factory import make_finding
-from core.probe_utils import active_allowed, body_of, describe_request, fetch_target, has_testable_input, iter_targets, profile_name
+from core.probe_utils import (
+    active_allowed,
+    body_of,
+    describe_request,
+    fetch_target,
+    has_testable_input,
+    iter_targets,
+    profile_name,
+)
 
 logger = logging.getLogger("shadowscan.analyzers.cmd_blind")
 

@@ -51,7 +51,7 @@ class H2cSmugglingAnalyzer(BaseAnalyzer):
             f"GET / HTTP/1.1\r\nHost: {host_header}\r\nConnection: Upgrade, HTTP2-Settings\r\nUpgrade: h2c\r\n"
             f"HTTP2-Settings: {H2C_SETTINGS}\r\nUser-Agent: shadowscan-h2c\r\n\r\n"
         ).encode("ascii")
-        conn = RawConnection(scope.host, scope.port, scope.scheme == "https", timeout=5.0)
+        conn = RawConnection(scope.host, scope.port, scope.scheme == "https", timeout=5.0, scope=scope)
         try:
             conn.connect()
             conn.send(raw)

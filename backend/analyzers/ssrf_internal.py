@@ -23,7 +23,15 @@ from analyzers.base import (
     Severity,
 )
 from core.finding_factory import make_finding
-from core.probe_utils import active_allowed, body_of, describe_request, fetch_target, has_testable_input, iter_targets, profile_name
+from core.probe_utils import (
+    active_allowed,
+    body_of,
+    describe_request,
+    fetch_target,
+    has_testable_input,
+    iter_targets,
+    profile_name,
+)
 
 logger = logging.getLogger("shadowscan.analyzers.ssrf_internal")
 
@@ -42,7 +50,7 @@ MAX_VALUE_LENGTH = 8
 
 def redact_values(text: str) -> str:
     """مقدار بعد از «:» یا «=» را کوتاه می‌کند تا کلید/داده‌ی واقعی در گزارش نیاید."""
-    return re.sub(r'(["\']?[\w./-]+["\']?\s*[:=]\s*)(["\']?)([^"\',}\s]{%d,})\2' % MAX_VALUE_LENGTH, r"\1\2[REDACTED]\2", text)
+    return re.sub(r'([\"\']?[\w./-]+[\"\']?\s*[:=]\s*)([\"\']?)([^\"\',}\s]{' + str(MAX_VALUE_LENGTH) + r',})\2', r"\1\2[REDACTED]\2", text)
 
 
 class SsrfInternalAnalyzer(BaseAnalyzer):

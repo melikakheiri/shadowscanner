@@ -16,6 +16,8 @@ if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
     sys.path.insert(0, os.path.join(BACKEND_DIR, "tests"))
 
+from naive_server import start  # noqa: E402
+
 from analyzers.base import ScanContext  # noqa: E402
 from analyzers.cmd_blind import BlindCommandInjectionAnalyzer  # noqa: E402
 from analyzers.slowloris import SlowlorisIndicatorAnalyzer  # noqa: E402
@@ -23,7 +25,6 @@ from analyzers.sqli_schema import SqlSchemaProofAnalyzer  # noqa: E402
 from analyzers.upload_proof import UploadRceProofAnalyzer  # noqa: E402
 from core.scan_policy import ScopeGuard, get_scan_profile  # noqa: E402
 from core.scoped_http import ScopedHTTPClient  # noqa: E402
-from naive_server import start  # noqa: E402
 
 RESULTS: list[tuple[str, bool, str]] = []
 TARGET = "http://target.test/"

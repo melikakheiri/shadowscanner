@@ -1,13 +1,13 @@
 import logging
 import traceback
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from analyzers.base import ScanContext
 from core.auth_flow import AuthFlowError, config_to_flow, login
-from core.crypto import decrypt_secret
 from core.cancellation import CancellationFlag, ScanCancelled
+from core.crypto import decrypt_secret
 from core.fingerprint import record_fingerprints
 from core.limits import engine_limits
 from core.plugin_loader import PluginLoader
@@ -17,12 +17,12 @@ from core.scoped_http import ScopedHTTPClient
 from models.schemas import (
     AnalyzerLog,
     AuthConfig,
-    Evidence as EvidenceDB,
-    Finding as FindingDB,
     PhaseRecord,
     Scan,
     Target,
 )
+from models.schemas import Evidence as EvidenceDB
+from models.schemas import Finding as FindingDB
 
 logger = logging.getLogger("shadowscan.orchestrator")
 
@@ -103,7 +103,7 @@ class ScanOrchestrator:
 
         self.scan = scan
         scan.status = "running"
-        scan.started_at = datetime.now(timezone.utc)
+        scan.started_at = datetime.now(UTC)
         await self.session.commit()
 
         try:
@@ -196,7 +196,7 @@ class ScanOrchestrator:
                 scan.error_message = f"{analyzer_failures} analyzer(s) failed; results are partial"
             else:
                 scan.status = "completed"
-            scan.completed_at = datetime.now(timezone.utc)
+            scan.completed_at = datetime.now(UTC)
             await self.session.commit()
 
             logger.info("Scan %s completed", self.scan_id)
@@ -204,7 +204,7 @@ class ScanOrchestrator:
         except ScanCancelled:
             # وضعیت «cancelled» را بازنویسی نمی‌کنیم
             scan.status = "cancelled"
-            scan.completed_at = datetime.now(timezone.utc)
+            scan.completed_at = datetime.now(UTC)
             await self.session.commit()
             logger.info("Scan %s cancelled by user", self.scan_id)
 
@@ -268,7 +268,7 @@ class ScanOrchestrator:
             scan_id=self.scan_id,
             phase_name=phase_name,
             status="running",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
         )
 
         self.session.add(phase_record)
@@ -291,7 +291,7 @@ class ScanOrchestrator:
                 findings.extend(result)
             except ScanCancelled:
                 phase_record.status = "cancelled"
-                phase_record.completed_at = datetime.now(timezone.utc)
+                phase_record.completed_at = datetime.now(UTC)
                 await self.session.commit()
                 raise
             except Exception:
@@ -307,7 +307,7 @@ class ScanOrchestrator:
 
         phase_record.status = "partial" if getattr(self, "_analyzer_failures", 0) > failures_before else "completed"
         phase_record.progress = int(base + span)
-        phase_record.completed_at = datetime.now(timezone.utc)
+        phase_record.completed_at = datetime.now(UTC)
         await self.session.commit()
 
         return findings
@@ -327,7 +327,7 @@ class ScanOrchestrator:
         self.session.add(log)
         await self.session.commit()
 
-        start = datetime.now(timezone.utc)
+        start = datetime.now(UTC)
         requests_before = http_session.requests_sent
 
         try:
@@ -376,7 +376,7 @@ class ScanOrchestrator:
 
         finally:
             elapsed = (
-                datetime.now(timezone.utc) - start
+                datetime.now(UTC) - start
             ).total_seconds()
 
             log.duration_ms = int(elapsed * 1000)

@@ -22,9 +22,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.engagement import AuthorizationError, require_authorization
+from core.source_inventory import LANGUAGE_BY_SUFFIX
 from core.source_orchestrator import SourceScanOrchestrator
 from core.source_rules import rules_summary
-from core.source_inventory import LANGUAGE_BY_SUFFIX
 from models.database import get_session
 from models.schemas import Finding, Scan, Target
 
@@ -144,7 +144,7 @@ async def start_source_scan(
             target=root.as_posix(),
         )
     except AuthorizationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     target = await _get_or_create_target(session, root)
 

@@ -10,7 +10,6 @@ from pathlib import Path
 
 from alembic import context
 from sqlalchemy import pool
-
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -18,8 +17,8 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 # همه‌ی مدل‌ها را import می‌کنیم تا metadata کامل باشد
-import models.fingerprint  # noqa: E402,F401
 import models.engagement  # noqa: E402,F401
+import models.fingerprint  # noqa: E402,F401
 from models.database import Base  # noqa: E402
 from models.schemas import *  # noqa: E402,F401,F403
 from models.triage import *  # noqa: E402,F401,F403

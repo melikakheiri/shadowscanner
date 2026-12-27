@@ -9,7 +9,6 @@ from core.scan_policy import (
 )
 from core.scoped_http import ScopedHTTPClient
 
-
 TARGET = "https://example.com:8443/app"
 
 

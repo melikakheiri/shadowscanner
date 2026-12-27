@@ -11,7 +11,7 @@ import sys
 import time
 import traceback
 from types import SimpleNamespace
-from urllib.parse import unquote, urlsplit, parse_qsl
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BACKEND_DIR not in sys.path:
@@ -21,10 +21,9 @@ from analyzers.base import ScanContext  # noqa: E402
 from analyzers.crlf import CrlfInjectionAnalyzer, crlf_url  # noqa: E402
 from analyzers.file_upload import CONTENT, FileUploadAnalyzer  # noqa: E402
 from analyzers.idor import IdorAnalyzer, id_params, next_value  # noqa: E402
-
 from analyzers.ssrf import SsrfAnalyzer  # noqa: E402
-from analyzers.xxe import XxeAnalyzer  # noqa: E402
 from analyzers.xss_dom import DomXssAnalyzer, dom_risks  # noqa: E402
+from analyzers.xxe import XxeAnalyzer  # noqa: E402
 from core.poc_templates import has_template  # noqa: E402
 from core.severity_rubric import get_rubric  # noqa: E402
 

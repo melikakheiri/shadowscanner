@@ -58,8 +58,8 @@ def test_source_ast() -> None:
     check("ast: کد سالم بدون یافته", analyze_python("def f(cur, uid):\n    cur.execute('SELECT 1 WHERE id = %s', (uid,))\n") == [])
     check("ast: خطای سینتکس → خالی", analyze_python("def broken(:\n") == [])
 
-    from core.source_scanner import scan_inventory
     from core.source_inventory import build_inventory
+    from core.source_scanner import scan_inventory
 
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "app.py")

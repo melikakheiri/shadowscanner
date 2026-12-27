@@ -19,7 +19,7 @@ from analyzers.base import (
     ScanPhase,
     Severity,
 )
-from analyzers.ssrf import PASSWD_MARKERS, CallbackListener, MARKER
+from analyzers.ssrf import MARKER, PASSWD_MARKERS, CallbackListener
 from core.finding_factory import make_finding
 from core.probe_utils import active_allowed, body_of, post_forms, profile_name
 

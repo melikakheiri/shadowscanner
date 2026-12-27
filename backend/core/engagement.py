@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 MARKER_HEADER = "X-ShadowScan-Engagement"
 
@@ -68,7 +68,7 @@ def require_authorization(
         scope=scope or target,
         authorized_by=name,
         confirmed=True,
-        created_at=datetime.now(timezone.utc).isoformat(),
+        created_at=datetime.now(UTC).isoformat(),
     )
 
 

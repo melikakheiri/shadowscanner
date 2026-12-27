@@ -13,6 +13,8 @@ import socket
 import ssl
 from dataclasses import dataclass
 
+from core.scan_policy import ScopeViolation, parse_ip_literal, resolve_host_ips_sync
+
 MAX_RESPONSE = 64_000
 IDLE_TIMEOUT = 1.5
 
@@ -30,12 +32,30 @@ class RawResponse:
 
 
 class RawConnection:
-    def __init__(self, host: str, port: int, tls: bool = False, timeout: float = 6.0) -> None:
+    def __init__(self, host: str, port: int, tls: bool = False, timeout: float = 6.0, scope=None, resolver=None) -> None:
         self.host, self.port, self.tls, self.timeout = host, port, tls, timeout
+        self.scope = scope
+        self._resolver = resolver
         self.sock: socket.socket | None = None
 
     def connect(self) -> None:
-        sock = socket.create_connection((self.host, self.port), timeout=self.timeout)
+        target_host = self.host
+        if self.scope is not None:
+            if self._resolver is not None:
+                raw_ips = self._resolver(self.host, self.port)
+                ips = []
+                for item in raw_ips or []:
+                    parsed_ip = parse_ip_literal(str(item))
+                    if parsed_ip is None:
+                        raise ScopeViolation(f"Resolver returned unparseable address for {self.host}: {item!r}")
+                    ips.append(parsed_ip)
+            else:
+                ips = resolve_host_ips_sync(self.host, self.port)
+            if not ips:
+                raise ScopeViolation(f"DNS resolution returned no addresses for {self.host}")
+            validated = [self.scope.validate_resolved_ip(ip) for ip in ips]
+            target_host = str(validated[0])
+        sock = socket.create_connection((target_host, self.port), timeout=self.timeout)
         if self.tls:
             context = ssl.create_default_context()
             context.check_hostname = False
@@ -75,9 +95,9 @@ class RawConnection:
                         if not chunk:
                             break
                         body += chunk
-                except (socket.timeout, TimeoutError):
+                except TimeoutError:
                     pass
-        except (socket.timeout, TimeoutError):
+        except TimeoutError:
             return None
         status_line = headers.split("\r\n", 1)[0]
         try:

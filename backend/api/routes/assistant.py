@@ -16,13 +16,11 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends
-
-from config import get_settings
-from core.llm import ask_ollama
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config import get_settings
 from core.assistant import (
     AssistantAnswer,
     ParsedQuestion,
@@ -30,6 +28,7 @@ from core.assistant import (
     parse_question,
     suggested_questions,
 )
+from core.llm import ask_ollama
 from core.source_rules import RULES
 from models.database import get_session
 from models.schemas import Finding, Scan
@@ -185,7 +184,7 @@ async def assistant_ask(
 EXPLAIN_KEYWORDS = ("توضیح", "چرا", "explain", "why", "how")
 
 
-async def _maybe_llm(data: "AssistantAsk", payload: dict) -> dict:
+async def _maybe_llm(data: AssistantAsk, payload: dict) -> dict:
     """
     اگر Ollama تنظیم شده باشد و پرسش با دستیار قاعده‌ای جواب نگرفته باشد (یا کاربر
     توضیح خواسته باشد)، پاسخ LLM محلی به ابتدای متن اضافه می‌شود. در هر خطا، پاسخ

@@ -19,6 +19,8 @@ BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
+from datetime import UTC  # noqa: E402
+
 from pydantic import ValidationError  # noqa: E402
 
 from config import Settings  # noqa: E402
@@ -202,17 +204,16 @@ class CryptoV11Tests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
 
     def test_production_requires_secret_key(self):
-        with mock.patch.dict(os.environ, {"APP_ENV": "production"}, clear=False):
-            os.environ.pop("SECRET_KEY", None)
-            with self.assertRaises(crypto.CryptoError):
-                crypto.encrypt_secret("hello")
+        prod = Settings(_env_file=None, app_env="production", secret_key="", fernet_key="")
+        with self.assertRaises(crypto.CryptoError):
+            crypto.encrypt_secret("hello", settings=prod)
+        self.assertFalse(self.key_file.is_file())
 
     def test_development_file_key_roundtrip(self):
-        with mock.patch.dict(os.environ, {"APP_ENV": "development"}, clear=False):
-            os.environ.pop("SECRET_KEY", None)
-            token = crypto.encrypt_secret("s3cr3t-value")
-            self.assertTrue(self.key_file.is_file())
-            self.assertEqual(crypto.decrypt_secret(token), "s3cr3t-value")
+        dev = Settings(_env_file=None, app_env="development", secret_key="", fernet_key="")
+        token = crypto.encrypt_secret("s3cr3t-value", settings=dev)
+        self.assertTrue(self.key_file.is_file())
+        self.assertEqual(crypto.decrypt_secret(token, settings=dev), "s3cr3t-value")
 
     def test_env_key_roundtrip_and_wrong_key_fails(self):
         with mock.patch.dict(os.environ, {"SECRET_KEY": "correct horse battery staple"}, clear=False):
@@ -224,10 +225,9 @@ class CryptoV11Tests(unittest.TestCase):
 
     def test_corrupted_key_file_is_actionable_error(self):
         self.key_file.write_bytes(b"not-a-valid-fernet-key")
-        with mock.patch.dict(os.environ, {"APP_ENV": "development"}, clear=False):
-            os.environ.pop("SECRET_KEY", None)
-            with self.assertRaises(crypto.CryptoError):
-                crypto.encrypt_secret("x")
+        dev = Settings(_env_file=None, app_env="development", secret_key="", fernet_key="")
+        with self.assertRaises(crypto.CryptoError):
+            crypto.encrypt_secret("x", settings=dev)
 
     def test_generated_secret_key_usable_as_env(self):
         generated = crypto.generate_secret_key()
@@ -248,11 +248,11 @@ class ApiKeyGenerationTests(unittest.TestCase):
 
 class ReportCompletionTests(unittest.TestCase):
     def test_report_summary_and_html_include_completion(self):
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta
 
         from core.reports import render_html, report_summary
 
-        started = datetime.now(timezone.utc)
+        started = datetime.now(UTC)
         scan = {
             "id": "scan-1",
             "target_id": None,

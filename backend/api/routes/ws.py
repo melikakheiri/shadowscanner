@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-
 import hmac
-import secrets
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import select

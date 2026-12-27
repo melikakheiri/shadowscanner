@@ -4,7 +4,6 @@ from core.scan_policy import (
     get_scan_profile,
 )
 
-
 scope = ScopeGuard.from_target(
     "https://example.com:8443/app",
     {

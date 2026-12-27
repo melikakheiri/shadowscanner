@@ -15,6 +15,8 @@ if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
     sys.path.insert(0, os.path.join(BACKEND_DIR, "tests"))
 
+from naive_server import start  # noqa: E402
+
 from analyzers.base import ScanContext  # noqa: E402
 from analyzers.default_creds import DefaultCredentialsAnalyzer  # noqa: E402
 from analyzers.h2c import H2cSmugglingAnalyzer  # noqa: E402
@@ -24,7 +26,6 @@ from analyzers.ssrf_internal import SsrfInternalAnalyzer, redact_values  # noqa:
 from analyzers.xss_stored import StoredXssAnalyzer  # noqa: E402
 from core.scan_policy import ScopeGuard, get_scan_profile  # noqa: E402
 from core.scoped_http import ScopedHTTPClient  # noqa: E402
-from naive_server import start  # noqa: E402
 
 RESULTS: list[tuple[str, bool, str]] = []
 TARGET = "http://target.test/"

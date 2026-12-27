@@ -12,7 +12,7 @@ Endpoints (پیشوند /api/triage):
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -200,7 +200,7 @@ async def update_triage(
     if data.note is not None:
         row.note = data.note.strip()[:MAX_NOTE_LENGTH]
 
-    row.updated_at = datetime.now(timezone.utc)
+    row.updated_at = datetime.now(UTC)
 
     await session.commit()
     await session.refresh(row)

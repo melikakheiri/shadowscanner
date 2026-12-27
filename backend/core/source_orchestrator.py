@@ -17,15 +17,15 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from analyzers.base import FindingResult
 from core.fingerprint import record_fingerprints
-from core.source_git import changed_files, filter_findings
 from core.risk_scorer import calculate_risk_score
+from core.source_git import changed_files, filter_findings
 from core.source_inventory import (
     DEFAULT_MAX_CONCURRENT_FILES,
     DEFAULT_MAX_SCAN_DURATION_S,
@@ -37,11 +37,11 @@ from core.source_inventory import (
 from core.source_scanner import SourceScanOutcome, scan_path
 from models.schemas import (
     AnalyzerLog,
-    Evidence as EvidenceDB,
-    Finding as FindingDB,
     PhaseRecord,
     Scan,
 )
+from models.schemas import Evidence as EvidenceDB
+from models.schemas import Finding as FindingDB
 
 logger = logging.getLogger("shadowscan.source_orchestrator")
 
@@ -55,7 +55,7 @@ HARD_MAX_CONCURRENT_FILES = 32
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def resource_limits(config: dict | None = None) -> dict:

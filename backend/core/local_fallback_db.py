@@ -20,6 +20,8 @@ logger = logging.getLogger("shadowscan.local_db")
 
 
 def autostart_enabled() -> bool:
+    if os.environ.get("APP_ENV", "").strip().lower() in {"production", "prod"}:
+        return False
     return os.environ.get("PGSERVER_AUTOSTART", "1").strip().lower() not in {"0", "false", "no", "off"}
 
 
@@ -72,13 +74,13 @@ def get_embedded_pg_url(allow_auto_install: bool = True) -> str:
     """بالا آوردن (یا استفاده مجدد از) PostgreSQL جاسازی‌شده دائمی در ~/.shadowscanner-pgdata."""
     try:
         import pgserver  # type: ignore
-    except ImportError:
+    except ImportError as exc:
         if not allow_auto_install:
             raise
         if sys.version_info >= (3, 13):
             raise RuntimeError(
                 "پکیج pgserver برای پایتون 3.13 بیلد آماده ندارد. پایتون 3.11/3.12 را استفاده کنید یا Docker Postgres را روی پورت 5434 روشن کنید."
-            )
+            ) from exc
         logger.warning("pgserver is not installed; installing it automatically for embedded PostgreSQL...")
         subprocess.run(
             [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "pgserver==0.1.4"],

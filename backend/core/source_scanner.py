@@ -25,6 +25,7 @@ from analyzers.base import Confidence, EvidenceResult, FindingResult
 from core.finding_factory import make_finding
 from core.poc_templates import render_source_poc
 from core.severity_rubric import severity_rank
+from core.source_ast import analyze_python
 from core.source_inventory import (
     DEFAULT_MAX_CONCURRENT_FILES,
     DEFAULT_MAX_SCAN_DURATION_S,
@@ -36,7 +37,6 @@ from core.source_inventory import (
     Inventory,
     build_inventory,
 )
-from core.source_ast import analyze_python
 from core.source_rules import TEST_PATH, SourceRule, rules_for
 
 logger = logging.getLogger("shadowscan.source_scanner")

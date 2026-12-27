@@ -13,7 +13,7 @@ import csv
 import html
 import io
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 SARIF_LEVEL = {"critical": "error", "high": "error", "medium": "warning", "low": "warning", "info": "note"}
@@ -95,7 +95,7 @@ def report_summary(scan: dict, findings: list) -> dict:
         "by_category": by_category,
         "completion": completion,
         "duration_seconds": duration_seconds,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
     }
 
 

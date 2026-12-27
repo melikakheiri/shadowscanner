@@ -89,14 +89,14 @@ class RequestSmugglingAnalyzer(BaseAnalyzer):
         token = secrets.token_hex(5)
 
         # پایه: اتصال تازه باید پاسخ عادی بدهد
-        baseline = self._exchange(host, port, tls, host_header, follow_up(host_header, "base"))
+        baseline = self._exchange(host, port, tls, host_header, follow_up(host_header, "base"), scope=scope)
         if baseline is None or baseline[1] is None or baseline[1].status >= 500:
             logger.info("request_smuggling: اتصال خام به هدف برقرار نشد؛ بررسی انجام نشد.")
             return []
 
         findings: list[FindingResult] = []
         for kind in PROBES:
-            conn = RawConnection(host, port, tls)
+            conn = RawConnection(host, port, tls, scope=scope)
             try:
                 conn.connect()
                 conn.send(build_probe(kind, host_header, token))
@@ -124,8 +124,8 @@ class RequestSmugglingAnalyzer(BaseAnalyzer):
         return findings
 
     @staticmethod
-    def _exchange(host, port, tls, host_header, raw):
-        conn = RawConnection(host, port, tls)
+    def _exchange(host, port, tls, host_header, raw, scope=None):
+        conn = RawConnection(host, port, tls, scope=scope)
         try:
             conn.connect()
             conn.send(raw)

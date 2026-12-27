@@ -24,8 +24,8 @@ import os
 import sys
 import time
 import traceback
-from types import SimpleNamespace
 import unittest
+from types import SimpleNamespace
 
 BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BACKEND_DIR not in sys.path:
@@ -44,8 +44,19 @@ from analyzers.sqli import SqlInjectionAnalyzer  # noqa: E402
 from analyzers.xss import ReflectedXssAnalyzer  # noqa: E402
 from core.api_auth import ApiKeyMiddleware, check_api_key, extract_key, is_public_path  # noqa: E402
 from core.auth_flow import AuthFlowError, apply_auth, config_to_flow, login, validate_auth_config  # noqa: E402
-from core.cancellation import CancellationFlag, ScanCancelled, evaluate_cancel_check, register_flag, request_cancel  # noqa: E402
-from core.fingerprint import compute_fingerprint, diff_fingerprints, merge_scan_ids, normalize_location  # noqa: E402
+from core.cancellation import (  # noqa: E402
+    CancellationFlag,
+    ScanCancelled,
+    evaluate_cancel_check,
+    register_flag,
+    request_cancel,
+)
+from core.fingerprint import (  # noqa: E402
+    compute_fingerprint,
+    diff_fingerprints,
+    merge_scan_ids,
+    normalize_location,
+)
 from core.limits import LimitError, engine_limits  # noqa: E402
 from core.llm import ask_ollama, build_explain_prompt, redact_secrets  # noqa: E402
 from core.orchestrator import SCAN_TYPE_PHASES, phases_for  # noqa: E402

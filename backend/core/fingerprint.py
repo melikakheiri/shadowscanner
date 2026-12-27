@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import hashlib
 import re
-from datetime import datetime, timezone
-from typing import Iterable
+from collections.abc import Iterable
+from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
 MAX_SEEN_SCANS = 100
@@ -155,7 +155,7 @@ async def record_fingerprints(session, *, scan_id, target_id, target_url: str, f
             )
         ).scalars().first()
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         scan_uuid = getattr(finding, "scan_id", None)
 
         if row is None:

@@ -11,9 +11,8 @@ from __future__ import annotations
 
 import hmac
 import json
-import secrets
-
 import posixpath
+import secrets
 
 # مسیرهایی که کلید نمی‌خواهند (فقط رابط کاربری و health؛ هیچ داده‌ای برنمی‌گردانند)
 PUBLIC_PREFIXES = ("/api/health", "/dashboard", "/backend/static/dashboard")

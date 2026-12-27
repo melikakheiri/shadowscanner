@@ -1,3 +1,7 @@
+import asyncio
+import ipaddress
+import re
+import socket
 from dataclasses import dataclass
 from urllib.parse import unquote, urlsplit, urlunsplit
 
@@ -102,6 +106,78 @@ def _get_safe_path(raw_path: str) -> str:
     return path
 
 
+def parse_ip_literal(host: str):
+    """نمایش‌های مختلف IP (از جمله فرم‌های جایگزین IPv4 و IPv4-mapped IPv6) را به IP تبدیل می‌کند.
+    برای نام‌های دامنه‌ای None برمی‌گرداند."""
+    text = (host or "").strip().strip("[]").rstrip(".").lower()
+    if not text:
+        return None
+    try:
+        ip = ipaddress.ip_address(text)
+    except ValueError:
+        ip = None
+    if ip is not None:
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+            return ip.ipv4_mapped
+        return ip
+    # فرم‌های عددی جایگزین IPv4 که getaddrinfo/inet_aton به‌صورت IP تفسیر می‌کنند:
+    # عدد صحیح دهدهی (2130706433)، هگز (0x7f000001) و بخش‌های هشت‌مبنا (0177.0.0.1)
+    if re.fullmatch(r"[0-9a-fx.]+", text) and any(ch.isdigit() for ch in text):
+        try:
+            return ipaddress.IPv4Address(socket.inet_aton(text))
+        except OSError:
+            return None
+    return None
+
+
+def _ip_violation(ip) -> str | None:
+    if ip.is_loopback:
+        return "loopback address"
+    if ip.is_private:
+        return "private address"
+    if ip.is_link_local:
+        return "link-local address"
+    if ip.is_multicast:
+        return "multicast address"
+    if ip.is_unspecified:
+        return "unspecified address"
+    if ip.is_reserved:
+        return "reserved address"
+    return None
+
+
+def _resolve_name(host: str) -> str:
+    name = (host or "").strip().rstrip(".")
+    if name and not name.isascii():
+        try:
+            return name.encode("idna").decode("ascii")
+        except (UnicodeError, ValueError):
+            return name
+    return name
+
+
+def _ips_from_getaddrinfo(infos) -> list:
+    ips = []
+    for info in infos:
+        ip = parse_ip_literal(str(info[4][0]))
+        if ip is not None and ip not in ips:
+            ips.append(ip)
+    return ips
+
+
+async def resolve_host_ips(host: str, port: int) -> list:
+    """DNS را حل می‌کند و همهٔ IPهای یکتا را برمی‌گرداند (بدون کش؛ هر اتصال حل تازه)."""
+    loop = asyncio.get_running_loop()
+    infos = await loop.getaddrinfo(_resolve_name(host), port, type=socket.SOCK_STREAM)
+    return _ips_from_getaddrinfo(infos)
+
+
+def resolve_host_ips_sync(host: str, port: int) -> list:
+    """نسخهٔ همگام resolve_host_ips برای کلاینت‌های سوکت خام."""
+    infos = socket.getaddrinfo(_resolve_name(host), port, type=socket.SOCK_STREAM)
+    return _ips_from_getaddrinfo(infos)
+
+
 @dataclass(frozen=True)
 class ScopeGuard:
     scheme: str
@@ -166,6 +242,35 @@ class ScopeGuard:
             self.allow_subdomains
             and host.endswith("." + self.host)
         )
+
+    def validate_resolved_ip(self, ip):
+        """
+        IP مقصدِ حل‌شده از DNS را در برابر سیاست اسکوپ اعتبارسنجی می‌کند و IP نرمال‌شده را برمی‌گرداند.
+        IPهای خصوصی/لوپ‌بک/لینک‌لایک فقط وقتی مجازند که خودشان صریحاً در اسکوپ باشند
+        (مثل تارگت لب با IP تحت‌اللفظی 127.0.0.1 یا localhost).
+        """
+        parsed = (
+            ip
+            if isinstance(ip, (ipaddress.IPv4Address, ipaddress.IPv6Address))
+            else parse_ip_literal(str(ip))
+        )
+        if parsed is None:
+            raise ScopeViolation(f"Unparseable resolved address: {ip!r}")
+        if isinstance(parsed, ipaddress.IPv6Address) and parsed.ipv4_mapped is not None:
+            parsed = parsed.ipv4_mapped
+
+        scope_ip = parse_ip_literal(self.host)
+        if scope_ip is not None and parsed == scope_ip:
+            return parsed
+        if self.host == "localhost" and parsed.is_loopback:
+            return parsed
+
+        reason = _ip_violation(parsed)
+        if reason:
+            raise ScopeViolation(
+                f"Resolved address {parsed} is a {reason} and is not explicitly in scope"
+            )
+        return parsed
 
     def _path_matches(self, path: str) -> bool:
         for prefix in self.allowed_path_prefixes:

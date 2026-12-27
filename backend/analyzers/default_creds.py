@@ -37,8 +37,9 @@ BASIC_PAIRS = (("admin", "admin"), ("admin", "password"), ("tomcat", "tomcat"), 
 BASIC_PATHS = ("/manager/html", "/manager/status", "/admin", "/phpmyadmin/", "/console", "/actuator", "/cobbler_api", "/jenkins/")
 LOCK_WORDS = ("captcha", "recaptcha", "locked", "too many", "try again later", "attempts", "قفل", "بلاک")
 FAILURE_WORDS = ("invalid", "incorrect", "wrong", "failed", "failure", "error", "denied", "نادرست", "اشتباه", "not found", "unknown user", "no such")
-from analyzers.sqli_surfaces import PASS_RE, USER_RE  # noqa: E402
 import re  # noqa: E402
+
+from analyzers.sqli_surfaces import PASS_RE, USER_RE  # noqa: E402
 
 
 def _login_forms(context):
