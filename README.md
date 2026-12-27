@@ -78,6 +78,16 @@ DATABASE_URL=postgresql+asyncpg://user:pass@host:5432/db python tests/e2e_smoke.
 
 ### تست‌های تهاجمی (پروفایل lab-active)
 
+**اصل «اثبات بدون خراب‌کاری»** — نسخه‌های خطرناک این تست‌ها عمداً به شکل اثبات‌گر پیاده شده‌اند:
+
+| به‌جای | نسخه‌ی اثبات‌گر |
+|---|---|
+| Webshell واقعی | فایل PHP/JSP/ASP که **فقط** یک نشانگر چاپ می‌کند (بدون هیچ ورودی/فرمان) و خودش را حذف می‌کند؛ اگر نشانگر در پاسخ آمد → RCE اثبات شد |
+| Reverse shell | payload فقط یک درخواست HTTP به listener اسکنر می‌فرستد (curl/wget/nslookup/certutil)؛ دریافت callback = اجرای فرمان، بدون هیچ شل |
+| Dump جدول کاربران | فقط **نام جدول‌ها** (information_schema) و **تعداد سطر** یک جدول خوانده می‌شود؛ هیچ داده‌ی سطر/کاربری خوانده یا ذخیره نمی‌شود |
+| DoS واقعی (Slowloris/بمب ZIP) | با **۲** اتصال ناقص و یک درخواست عادی، فقط بررسی می‌شود سرور read-timeout دارد یا نه؛ هیچ فشاری وارد نمی‌شود |
+
+
 همه‌ی تست‌های فعال — شامل Request Smuggling (CL.TE/TE.CL/TE.TE)، h2c Smuggling، SSRF به متادیتای ابر و سرویس‌های داخلی،
 رمزهای پیش‌فرض (فرم و Basic Auth)، Race Condition (۱۰ درخواست هم‌زمان)، Stored XSS و نشانه‌های DoS — فقط با پروفایل `lab-active`
 و پس از تأیید مجوز (`authorized_by` + `confirmed`) اجرا می‌شوند. برای خاموش‌کردن یک مورد: `"request_smuggling": false` در تنظیمات اسکن.
@@ -110,6 +120,7 @@ python tests/test_analyzers2.py      # SSRF، XXE، CRLF، IDOR، File Upload، 
 python tests/test_analyzers3.py      # UNION/stacked، سطح‌های تزریق، NoSQL/OOB/WAF، نشست، کنترل دسترسی، SSTI/LFI، منطق
 python tests/test_smuggling.py       # Request Smuggling (با سرور آزمایشگاهی ناامن)
 python tests/test_analyzers5.py      # SSRF داخلی/متادیتا، رمزهای پیش‌فرض، نشت نسخه‌ی دیتابیس، نشانه‌های DoS، h2c، Stored XSS
+python tests/test_analyzers6.py      # اثبات RCE با فایل echo، Command Injection با callback، نام جدول‌ها، نشانه‌ی Slowloris
 python tests/e2e_smoke.py            # سرتسرّی با PostgreSQL واقعی (نیازمند pgserver یا DATABASE_URL)
 # یا همه با هم:
 python -m unittest discover -s tests -p "test_*.py"

@@ -152,7 +152,15 @@ def build_lab_app():
         body = f"<p>Results for: {q}</p><ul>" + "".join(f"<li>item {i}</li>" for i in range(results)) + "</ul>"
         if "'" in q:
             body += "<div>You have an error in your SQL syntax; check the manual</div>"
-        if "EXTRACTVALUE" in q or "UPDATEXML" in q:
+        if "information_schema.tables" in q:
+            import re as _re
+            m = _re.search(r"LIMIT (\d+),1", q)
+            TABLES = ["users", "orders", "sessions", "products", "payments"]
+            idx = int(m.group(1)) if m else 0
+            body += f"<div>XPATH syntax error: '~{TABLES[idx] if idx < len(TABLES) else 'users'}~'</div>" if idx < len(TABLES) else ""
+        elif "COUNT(*) FROM" in q:
+            body += "<div>XPATH syntax error: '~42~'</div>"
+        elif "EXTRACTVALUE" in q or "UPDATEXML" in q:
             body += "<div>XPATH syntax error: '~8.0.32~root@localhost'</div>"
         if "SHSUNION7f" in q and "UNION" in q:
             body += "<li>SHSUNION7f</li>"
@@ -276,6 +284,14 @@ def build_lab_app():
     @app.get("/ping")
     def ping(host: str = "127.0.0.1"):
         """عمداً ناامن: ورودی به پوسته می‌رسد (Command Injection)."""
+        import re as _re, urllib.request
+        m = _re.search(r"(http://[\w.\-]+:\d+/ssrf-[0-9a-f]+)", host)
+        if m:
+            try:
+                urllib.request.urlopen(m.group(1), timeout=5).read()
+            except Exception:
+                pass
+            return {"pong": "callback"}
         if "sleep" in host:
             time.sleep(5)
         if "/etc/passwd" in host and "cat" in host:
@@ -369,7 +385,13 @@ def build_lab_app():
     def uploaded(name: str):
         if name not in UPLOADS:
             return Response("not found", status_code=404)
-        return Response(UPLOADS[name], media_type="application/octet-stream")
+        content = UPLOADS[name]
+        if name.endswith((".php", ".phtml")) and b"<?php echo" in content:  # عمداً ناامن: اجرای فایل آپلودی
+            import re as _re
+            m = _re.search(rb'echo "([^"]+)"', content) or _re.search(rb"echo '([^']+)'", content)
+            UPLOADS.pop(name, None)  # unlink(__FILE__) شبیه‌سازی می‌شود
+            return Response(m.group(1).decode() if m else "", media_type="text/plain")
+        return Response(content, media_type="application/octet-stream")
 
     @app.get("/users/{user_id}")
     def users(user_id: str):
@@ -607,6 +629,10 @@ def main() -> int:
         check(f"findings round5: {cat}", cat in categories, str(sorted(categories)))
     check("findings: SSRF به متادیتای ابر", any("metadata" in str(f.get("title")) for f in items), str(titles)[:600])
     check("findings: نسخه‌ی دیتابیس لو رفت", any("اطلاعات دیتابیس" in t for t in titles), str(titles)[:600])
+    check("findings: اثبات RCE با فایل آپلودی", any(f.get("category") == "file_upload" and "اثبات RCE" in str(f.get("title")) for f in items), str(titles)[:600])
+    check("findings: اثبات Command Injection با callback", any("callback" in t and "Command" in t for t in titles), str(titles)[:600])
+    check("findings: نام جدول‌های دیتابیس", any("نام جدول" in t for t in titles), str(titles)[:600])
+    check("findings: slowloris indicator", any("اتصال" in t and ("ناقص" in t) for t in titles), str(titles)[:600])
     check("findings: race با ۱۰ درخواست", any(f.get("category") == "race_condition" and "10" in str(f.get("description", "")) for f in items), str([(f.get("category"), str(f.get("description"))[:60]) for f in items if f.get("category") == "race_condition"]))
     titles = [str(f.get("title")) for f in items]
     check("findings: JWT alg=none با اطمینان certain", any("alg=none" in t for t in titles), str(titles)[:300])
