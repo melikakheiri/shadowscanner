@@ -48,8 +48,8 @@ def test_naive_and_strict() -> None:
         cats = [f.category for f in findings]
         check("smuggling: سرور ناامن → یافته قطعی", any(c == "request_smuggling" and f.confidence.value == "certain" for c, f in zip(cats, findings)), str([(f.title, f.confidence) for f in findings]))
         check("smuggling: CWE-444/بحرانی", all(f.cwe_id == "CWE-444" and f.severity.value == "critical" for f in findings if f.confidence.value == "certain"))
-        off = asyncio.run(run_analyzer(port, {}))
-        check("smuggling: بدون تأیید صریح → هیچ درخواستی ارسال نمی‌شود", off == [])
+        off = asyncio.run(run_analyzer(port, {"request_smuggling": False}))
+        check("smuggling: با false خاموش می‌شود", off == [])
         safe = asyncio.run(run_analyzer(port, {"request_smuggling": True}, active=False))
         check("smuggling: پروفایل safe → اجرا نمی‌شود", safe == [])
     finally:

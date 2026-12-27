@@ -30,6 +30,10 @@ async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> 
             except (asyncio.IncompleteReadError, ConnectionResetError):
                 break
             text = head.decode("latin-1")
+            if re.search(r"(?im)^upgrade:\s*h2c", text):
+                writer.write(b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: h2c\r\n\r\n")
+                await writer.drain()
+                break
             match = CL_RE.search(text)
             body = b""
             if match:

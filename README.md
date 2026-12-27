@@ -10,7 +10,7 @@
 
 | حوزه | چه چیزی |
 |---|---|
-| اسکن وب | ۱۳ آنالایزر پسیو (هدرها، TLS، CORS، کوکی، افشای فایل، متدها، کشف محتوا، کرال، Recon، JWT/CSRF، DOM XSS، postMessage) + ۲۴ تست فعال فقط با پروفایل `lab-active`: SQLi (خطا/Boolean/time-based/UNION/stacked/out-of-band + سطح‌های JSON/هدر/کوکی/مسیر/sort + دور زدن لاگین + دور زدن WAF + تشخیص دیتابیس)، NoSQL، LDAP/XPath، XSS، Open Redirect، Command Injection، Path Traversal، LFI، Host Header، CRLF، JWT alg=none، SSRF، XXE، IDOR، File Upload، SSTI، Deserialization، Prototype Pollution، GraphQL، Session Fixation، Logout، User Enumeration، Rate Limit، Mass Assignment، Method Tampering، HPP، Forced Browsing، منطق کسب‌وکار، Race Condition، Cache Poisoning |
+| اسکن وب | ۱۳ آنالایزر پسیو (هدرها، TLS، CORS، کوکی، افشای فایل، متدها، کشف محتوا، کرال، Recon، JWT/CSRF، DOM XSS، postMessage) + ۳۲ تست فعال فقط با پروفایل `lab-active`: SQLi (خطا/Boolean/time-based/UNION/stacked/out-of-band/نشت نسخه + سطح‌های JSON/هدر/کوکی/مسیر/sort + دور زدن لاگین/WAF + تشخیص دیتابیس)، NoSQL، LDAP/XPath، XSS (بازتابی/DOM/Stored)، Open Redirect، Command Injection، Path Traversal، LFI، Host Header، CRLF، JWT، SSRF (callback + متادیتای ابر + سرویس داخلی)، XXE، IDOR، File Upload، SSTI، Deserialization، Prototype Pollution، GraphQL، Session Fixation، Logout، User Enumeration، Rate Limit، رمزهای پیش‌فرض، Mass Assignment، Method Tampering، HPP، Forced Browsing، منطق کسب‌وکار، Race Condition، Cache Poisoning، Request/h2c Smuggling، نشانه‌های DoS |
 | اسکن سورس‌کد | ۳۵ قاعده برای Python/JS/TS/PHP/Java/Go + الگوهای سکرت، با redact و dedupe |
 | Safeguard | شروع اسکن بدون `authorized_by` و `confirmed=true` رد می‌شود؛ هدر `X-ShadowScan-Engagement` روی هر درخواست؛ audit trail مجوزها |
 | محدوده | ScopeGuard (میزبان/پورت/پیشوند مسیر)، بررسی مجدد هر ریدایرکت، rate-limit و سقف همزمانی |
@@ -76,17 +76,13 @@ cd backend && python tests/e2e_smoke.py
 DATABASE_URL=postgresql+asyncpg://user:pass@host:5432/db python tests/e2e_smoke.py
 ```
 
-### Request Smuggling (فقط با تأیید صریح)
+### تست‌های تهاجمی (پروفایل lab-active)
 
-این تست عمداً پیش‌فرضِ خاموش دارد چون می‌تواند روی زنجیره‌ی پروکسیِ واقعی اثر بگذارد. برای اجرا،
-هم پروفایل `lab-active` لازم است و هم این کلید در تنظیمات اسکن:
+همه‌ی تست‌های فعال — شامل Request Smuggling (CL.TE/TE.CL/TE.TE)، h2c Smuggling، SSRF به متادیتای ابر و سرویس‌های داخلی،
+رمزهای پیش‌فرض (فرم و Basic Auth)، Race Condition (۱۰ درخواست هم‌زمان)، Stored XSS و نشانه‌های DoS — فقط با پروفایل `lab-active`
+و پس از تأیید مجوز (`authorized_by` + `confirmed`) اجرا می‌شوند. برای خاموش‌کردن یک مورد: `"request_smuggling": false` در تنظیمات اسکن.
 
-```json
-{ "config": { "profile": "lab-active", "request_smuggling": true } }
-```
-
-حداکثر ۳ پروب (CL.TE / TE.CL / TE.TE) و ۶ درخواست خام به همان میزبان/پورت هدف ارسال می‌شود.
-سرور آزمایشگاهی ناامن برای تمرین: `python -c "import sys; sys.path.insert(0,'tests'); import naive_server, socket; s=socket.socket(); s.bind(('127.0.0.1',0)); p=s.getsockname()[1]; naive_server.start(p); import time; time.sleep(3600)"`
+سرور آزمایشگاهی عمداً ناامن (TE نادیده گرفته می‌شود، h2c را می‌پذیرد) برای تمرین Smuggling: `tests/naive_server.py`.
 
 ### diff اسکن سورس نسبت به شاخه‌ی git
 
@@ -113,6 +109,7 @@ python tests/test_analyzers.py       # JWT، CSRF، Command Injection، Path Tra
 python tests/test_analyzers2.py      # SSRF، XXE، CRLF، IDOR، File Upload، SQLi time-based، DOM XSS
 python tests/test_analyzers3.py      # UNION/stacked، سطح‌های تزریق، NoSQL/OOB/WAF، نشست، کنترل دسترسی، SSTI/LFI، منطق
 python tests/test_smuggling.py       # Request Smuggling (با سرور آزمایشگاهی ناامن)
+python tests/test_analyzers5.py      # SSRF داخلی/متادیتا، رمزهای پیش‌فرض، نشت نسخه‌ی دیتابیس، نشانه‌های DoS، h2c، Stored XSS
 python tests/e2e_smoke.py            # سرتسرّی با PostgreSQL واقعی (نیازمند pgserver یا DATABASE_URL)
 # یا همه با هم:
 python -m unittest discover -s tests -p "test_*.py"

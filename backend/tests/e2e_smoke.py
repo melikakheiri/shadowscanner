@@ -133,6 +133,8 @@ def build_lab_app():
             '<form method="post" action="/cart"><input name="qty"></form>'
             '<form method="post" action="/redeem"><input name="code"></form>'
             '<a href="/checkout/confirm">confirm</a>'
+            '<a href="/comments">comments</a>'
+            '<form method="post" action="/comment"><input name="message"></form>'
             "</body></html>" + extra,
             media_type="text/html",
         )
@@ -150,6 +152,8 @@ def build_lab_app():
         body = f"<p>Results for: {q}</p><ul>" + "".join(f"<li>item {i}</li>" for i in range(results)) + "</ul>"
         if "'" in q:
             body += "<div>You have an error in your SQL syntax; check the manual</div>"
+        if "EXTRACTVALUE" in q or "UPDATEXML" in q:
+            body += "<div>XPATH syntax error: '~8.0.32~root@localhost'</div>"
         if "SHSUNION7f" in q and "UNION" in q:
             body += "<li>SHSUNION7f</li>"
         if "SHSSTACK9c" in q:
@@ -223,6 +227,10 @@ def build_lab_app():
             payload_b64 = base64.urlsafe_b64encode(b'{"sub":"tester","role":"user"}').decode().rstrip("=")
             response.set_cookie("jwt_tok", f"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.{payload_b64}.{jwt_sign(payload_b64)}")
             return response
+        if username == "admin" and form.get("password") == "admin":
+            resp = RedirectResponse("/protected", status_code=302)  # عمداً ناامن: رمز پیش‌فرض
+            resp.set_cookie("session", "e2e-session-token")
+            return resp
         if username == "admin":
             return Response("wrong password", status_code=200)  # عمداً ناامن: پیام متفاوت → User Enumeration
         return Response("no such user", status_code=200)
@@ -296,6 +304,10 @@ def build_lab_app():
         """عمداً ناامن: URL دلخواه را سرور می‌خواند (SSRF)."""
         import urllib.request
         try:
+            if "169.254.169.254" in url or "metadata.google" in url:
+                return Response('{"ami-id": "ami-0123456789abcdef", "instance-id": "i-0abc", "availability-zone": "us-east-1a"}', media_type="application/json")  # عمداً ناامن: دسترسی به متادیتا
+            if "127.0.0.1:6379" in url:
+                return Response("-WRONGPASS invalid username-password pair", media_type="text/plain")
             with urllib.request.urlopen(url, timeout=5) as r:
                 return Response(r.read(2000), media_type="text/plain")
         except Exception as exc:
@@ -407,6 +419,24 @@ def build_lab_app():
         form = await request.form()
         role = "admin" if "role" in form else "user"  # عمداً ناامن: mass assignment
         return {"name": form.get("name"), "email": form.get("email"), "role": role}
+
+    @app.get("/manager/html")
+    def manager(request: Request):
+        if request.headers.get("authorization", "").endswith("YWRtaW46YWRtaW4="):  # admin:admin
+            return Response("<html>Apache Tomcat manager</html>", media_type="text/html")
+        return Response("Unauthorized", status_code=401, headers={"WWW-Authenticate": "Basic realm=Tomcat"})
+
+    COMMENTS: list = []
+
+    @app.post("/comment")
+    async def comment(request: Request):
+        form = await request.form()
+        COMMENTS.append(str(form.get("message", "")))  # عمداً ناامن: ذخیره‌ی خام
+        return {"saved": True}
+
+    @app.get("/comments")
+    def comments():
+        return Response("<html>" + "".join(COMMENTS) + "</html>", media_type="text/html")  # عمداً ناامن: نمایش بدون escape
 
     @app.get("/admin")
     def admin_console():
@@ -573,6 +603,11 @@ def main() -> int:
     check("findings: دور زدن لاگین", any("فرم لاگین" in t for t in titles))
     check("findings: Out-of-band SQLi", any("Out-of-band" in t for t in titles))
     check("findings: تزریق در هدر/JSON", any("هدر" in t or "JSON" in t for t in titles), str(titles)[:600])
+    for cat in ("default_credentials", "dos_limits", "xss_stored"):
+        check(f"findings round5: {cat}", cat in categories, str(sorted(categories)))
+    check("findings: SSRF به متادیتای ابر", any("metadata" in str(f.get("title")) for f in items), str(titles)[:600])
+    check("findings: نسخه‌ی دیتابیس لو رفت", any("اطلاعات دیتابیس" in t for t in titles), str(titles)[:600])
+    check("findings: race با ۱۰ درخواست", any(f.get("category") == "race_condition" and "10" in str(f.get("description", "")) for f in items), str([(f.get("category"), str(f.get("description"))[:60]) for f in items if f.get("category") == "race_condition"]))
     titles = [str(f.get("title")) for f in items]
     check("findings: JWT alg=none با اطمینان certain", any("alg=none" in t for t in titles), str(titles)[:300])
     check("findings: fingerprint ثبت شد (new >= 1)", (cfg.get("fingerprints") or {}).get("new", 0) >= 1, str(cfg.get("fingerprints")))
@@ -677,12 +712,14 @@ def main() -> int:
     status, smug_findings = api(base, "GET", f"/api/findings/?scan_id={smug_scan['id']}")
     smug_items = smug_findings if isinstance(smug_findings, list) else smug_findings.get("items", [])
     smug_cats = {f.get("category") for f in smug_items}
-    check("smuggling: کشف desync روی سرور ناامن (با تأیید صریح)", "request_smuggling" in smug_cats, f"{smug_scan.get('status')} {sorted(smug_cats)}")
-    status, smug_scan2 = api(base, "POST", "/api/scans/start", {"target_id": naive_target["id"], "authorized_by": "e2e", "confirmed": True, "scan_type": "passive", "config": {"profile": "lab-active", "rate_limit": 100}})
+    check("smuggling: کشف desync روی سرور ناامن", "request_smuggling" in smug_cats, f"{smug_scan.get('status')} {sorted(smug_cats)}")
+    smug_titles = [str(f.get("title")) for f in smug_items]
+    check("h2c: ارتقای HTTP/2 روی سرور ناامن کشف شد", any("h2c" in t for t in smug_titles), str(smug_titles)[:300])
+    status, smug_scan2 = api(base, "POST", "/api/scans/start", {"target_id": naive_target["id"], "authorized_by": "e2e", "confirmed": True, "scan_type": "passive", "config": {"profile": "lab-active", "rate_limit": 100, "request_smuggling": False}})
     smug_scan2 = wait_scan(base, smug_scan2["id"], timeout=120)
     status, smug_findings2 = api(base, "GET", f"/api/findings/?scan_id={smug_scan2['id']}")
     smug_items2 = smug_findings2 if isinstance(smug_findings2, list) else smug_findings2.get("items", [])
-    check("smuggling: بدون تأیید صریح اجرا نمی‌شود", "request_smuggling" not in {f.get("category") for f in smug_items2}, str({f.get("category") for f in smug_items2}))
+    check("smuggling: با request_smuggling=false خاموش می‌شود", "request_smuggling" not in {f.get("category") for f in smug_items2}, str({f.get("category") for f in smug_items2}))
     naive_stop.set()
 
     # ── ۱۱) دستیار ──
