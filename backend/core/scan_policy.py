@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from urllib.parse import unquote, urlsplit, urlunsplit
 
+from core.local_fallback_db import add_scheme_if_missing
+
 
 class ScopeViolation(ValueError):
     """زمانی ایجاد می‌شود که URL خارج از محدوده مجاز هدف باشد."""
@@ -115,7 +117,8 @@ class ScopeGuard:
         scope_config: dict | None = None,
     ) -> "ScopeGuard":
         config = scope_config or {}
-        parsed = urlsplit(target_url)
+        normalized_target = add_scheme_if_missing(target_url)
+        parsed = urlsplit(normalized_target)
         scheme = parsed.scheme.lower()
 
         if scheme not in {"http", "https"} or not parsed.hostname:

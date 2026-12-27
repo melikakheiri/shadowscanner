@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.local_fallback_db import add_scheme_if_missing
 from models.database import get_session
 from models.schemas import Target
 
@@ -15,25 +16,10 @@ router = APIRouter()
 
 # ── Normalization Helpers (Local / Port-3000 friendly) ──
 def normalize_base_url(raw: str | None) -> str:
-    """اگر کاربر آدرس را بدون پروتکل نوشت (مثل pgem.ir یا 127.0.0.1:18080) به URL معتبر تبدیل می‌کند.
-
-    - دامنه‌های عمومی مانند pgem.ir → https://pgem.ir
-    - localhost، IPهای خصوصی (127.x، 192.168.x، 10.x، 172.x) و نام‌های داخلی داکر مثل test-target → http://
-    """
-    value = (raw or "").strip()
+    """اگر کاربر آدرس را بدون پروتکل نوشت (مثل pgem.ir یا 127.0.0.1:18080) به URL معتبر تبدیل می‌کند."""
+    value = add_scheme_if_missing(raw or "")
     if not value:
         raise HTTPException(status_code=400, detail="Base URL cannot be empty")
-
-    lowered = value.lower()
-    if not lowered.startswith(("http://", "https://")):
-        host_part = value.split("/", 1)[0].split(":", 1)[0].lower()
-        is_local_like = (
-            host_part == "localhost"
-            or "." not in host_part
-            or host_part.startswith(("127.", "10.", "192.168.", "172."))
-            or host_part in {"host.docker.internal", "test-target", "tls-target"}
-        )
-        value = ("http://" if is_local_like else "https://") + value
 
     try:
         parsed = urlsplit(value)

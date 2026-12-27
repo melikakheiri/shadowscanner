@@ -15,7 +15,7 @@ import json
 import posixpath
 
 # مسیرهایی که کلید نمی‌خواهند (فقط رابط کاربری و health؛ هیچ داده‌ای برنمی‌گردانند)
-PUBLIC_PREFIXES = ("/api/health", "/dashboard")
+PUBLIC_PREFIXES = ("/api/health", "/dashboard", "/backend/static/dashboard")
 PUBLIC_PATHS = ("/",)
 # وقتی کلید تنظیم شده باشد، این‌ها هم کلید می‌خواهند
 DOCS_PREFIXES = ("/docs", "/redoc", "/openapi.json")

@@ -318,6 +318,10 @@ async function api(path, options = {}) {
       if (input) input.focus();
     }
 
+    if (typeof data === 'string' && (data.indexOf('File not found') !== -1 || data.indexOf('<!DOCTYPE') !== -1)) {
+      detail = 'داشبورد از سرور استاتیک (Live Server روی پورت ۳۰۰۰) باز شده و بک‌اند پایتون پاسخ نداده است. دستور python run_local.py را اجرا کنید و آدرس http://127.0.0.1:3000/dashboard/ را باز کنید.';
+    }
+
     if (data && typeof data === 'object' && data.detail) {
       detail = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
     }
