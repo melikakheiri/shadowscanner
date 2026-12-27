@@ -391,6 +391,18 @@ CATEGORY_RUBRICS: dict[str, Rubric] = {
         impact="عبور payload خطرناک از فایروال وب.",
         remediation="WAF را با قواعد دقیق‌تر به‌روز کنید و به آن به‌عنوان تنها لایه‌ی دفاع تکیه نکنید.",
     ),
+    "request_smuggling": Rubric(
+        category="request_smuggling",
+        severity=Severity.CRITICAL,
+        cwe_id="CWE-444",
+        cvss_score=9.8,
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+        impact="صف‌برداریِ پاسخ‌ها: دسترسی به درخواست/کوکی کاربران دیگر، دور زدن احراز هویت و cache poisoning.",
+        remediation=(
+            "همه‌ی لایه‌ها (پروکسی، load balancer، سرور) را به یک تفسیر از HTTP وادارید: درخواست با هر دو هدر Content-Length و "
+            "Transfer-Encoding را رد کنید، HTTP/2 بین لایه‌ها استفاده کنید و سرورها/پروکسی‌ها را به‌روز نگه دارید."
+        ),
+    ),
     "sensitive_file_exposure": Rubric(
         category="sensitive_file_exposure",
         severity=Severity.HIGH,
