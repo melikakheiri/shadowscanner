@@ -207,9 +207,14 @@ function apiKey() {
   try { return localStorage.getItem(API_KEY_STORAGE) || ''; } catch (_) { return ''; }
 }
 
+// وقتی صفحه از استاتیک‌سرور جدا (مثلاً پورت 3000) سرو می‌شود، API روی origin صفحه نیست؛
+// پس درخواست‌ها را صریح به بک‌اند (پورت 8000) بفرست. اگر صفحه از خودِ بک‌اند سرو شود، API_BASE خالی می‌ماند.
+const API_BASE = (location.port && location.port !== '8000') ? 'http://127.0.0.1:8000' : '';
+document.querySelectorAll('a[href="/docs"]').forEach((a) => { a.href = API_BASE + '/docs'; });
+
 async function api(path, options = {}) {
   const key = apiKey();
-  const response = await fetch(path, {
+  const response = await fetch(API_BASE + path, {
     headers: { 'Content-Type': 'application/json', ...(key ? { 'X-API-Key': key } : {}) },
     ...options,
   });
@@ -1355,7 +1360,7 @@ async function handleAction(action, element) {
       state.busy = true;
       const report = await api(`/api/reports/${encodeURIComponent(id)}?format=${encodeURIComponent(format)}`, { method: 'POST' });
       state.busy = false;
-      window.open(report.download_url, '_blank');
+      window.open(API_BASE + report.download_url, '_blank');
       toast('گزارش ساخته شد؛ دانلود شروع می‌شود');
       return;
     }
@@ -1648,7 +1653,7 @@ function initLive() {
   const connect = () => {
     const key = apiKey();
     let socket;
-    try { socket = new WebSocket(`${proto}://${location.host}/ws/scans${key ? `?api_key=${encodeURIComponent(key)}` : ''}`); } catch (_) { return; }
+    try { socket = new WebSocket(`${proto}://${location.port === '8000' ? location.host : '127.0.0.1:8000'}/ws/scans${key ? `?api_key=${encodeURIComponent(key)}` : ''}`); } catch (_) { return; }
     socket.onmessage = (event) => {
       try { applyLive(JSON.parse(event.data)); } catch (_) { /* noop */ }
     };
