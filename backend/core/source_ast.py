@@ -130,11 +130,18 @@ def _check_call(call: ast.Call, tainted: dict, hits: list, source_lines: list[st
             hits.append(TaintHit(call.args[0].lineno, "CWE-78", "command_taint", "shell=True با فرمان داینامیک", cmd))
 
 
-def analyze_python(code: str) -> list[dict]:
-    """اجرای تحلیل روی کد پایتون؛ در خطای سینتکس لیست خالی."""
+def analyze_python(code: str, errors: list[dict] | None = None) -> list[dict]:
+    """اجرای تحلیل روی کد پایتون؛ در خطای سینتکس لیست خالی و (در صورت وجود errors) ثبت خطا."""
     try:
         tree = ast.parse(code)
-    except (SyntaxError, ValueError, RecursionError):
+    except (SyntaxError, ValueError, RecursionError) as exc:
+        if errors is not None:
+            errors.append(
+                {
+                    "line": getattr(exc, "lineno", None) or 0,
+                    "message": f"{type(exc).__name__}: {exc}"[:200],
+                }
+            )
         return []
 
     hits: list[TaintHit] = []

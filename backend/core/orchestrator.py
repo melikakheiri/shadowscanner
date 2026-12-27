@@ -151,6 +151,8 @@ class ScanOrchestrator:
                 await self._authenticate(http_session, scan)
 
                 all_findings = []
+                self._analyzer_failures = 0
+                self._analyzer_completed = 0
 
                 for index, phase_name in enumerate(phases):
                     await self._raise_if_cancelled()
@@ -181,9 +183,19 @@ class ScanOrchestrator:
             merged["fingerprints"] = fingerprint_counts
             if self.context.login_session:
                 merged["auth"] = dict(self.context.login_session)
+            analyzer_failures = getattr(self, "_analyzer_failures", 0)
+            analyzer_completed = getattr(self, "_analyzer_completed", 0)
+            merged["analyzer_stats"] = {"failed": analyzer_failures, "completed": analyzer_completed}
             scan.config = merged
 
-            scan.status = "completed"
+            if analyzer_failures and analyzer_completed == 0:
+                scan.status = "failed"
+                scan.error_message = f"All {analyzer_failures} executed analyzer(s) failed"
+            elif analyzer_failures:
+                scan.status = "partial"
+                scan.error_message = f"{analyzer_failures} analyzer(s) failed; results are partial"
+            else:
+                scan.status = "completed"
             scan.completed_at = datetime.now(timezone.utc)
             await self.session.commit()
 
@@ -263,6 +275,7 @@ class ScanOrchestrator:
         await self.session.commit()
 
         analyzers = self.plugin_loader.get_analyzers_by_phase(phase_name)
+        failures_before = getattr(self, "_analyzer_failures", 0)
         findings = []
         span = 100.0 / max(phase_total, 1)
         base = phase_index * span
@@ -286,12 +299,13 @@ class ScanOrchestrator:
                     "Analyzer %s failed unexpectedly",
                     analyzer.name,
                 )
+                self._analyzer_failures = getattr(self, "_analyzer_failures", 0) + 1
 
             # پیشرفت واقعی: بر اساس تعداد تحلیل‌گر اجراشده
             phase_record.progress = int(base + span * ((position + 1) / len(analyzers)))
             await self.session.commit()
 
-        phase_record.status = "completed"
+        phase_record.status = "partial" if getattr(self, "_analyzer_failures", 0) > failures_before else "completed"
         phase_record.progress = int(base + span)
         phase_record.completed_at = datetime.now(timezone.utc)
         await self.session.commit()
@@ -328,6 +342,7 @@ class ScanOrchestrator:
             )
 
             log.status = "completed"
+            self._analyzer_completed = getattr(self, "_analyzer_completed", 0) + 1
             log.items_found = len(results)
 
             return results
@@ -345,6 +360,7 @@ class ScanOrchestrator:
             )
 
             log.status = "failed"
+            self._analyzer_failures = getattr(self, "_analyzer_failures", 0) + 1
             log.error_message = error_text
             log.raw_output = {
                 "traceback": traceback.format_exc(),

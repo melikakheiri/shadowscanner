@@ -27,6 +27,9 @@ from core.fingerprint import record_fingerprints
 from core.source_git import changed_files, filter_findings
 from core.risk_scorer import calculate_risk_score
 from core.source_inventory import (
+    DEFAULT_MAX_CONCURRENT_FILES,
+    DEFAULT_MAX_SCAN_DURATION_S,
+    DEFAULT_PER_FILE_TIMEOUT_S,
     MAX_FILE_BYTES,
     MAX_FILES,
     MAX_TOTAL_BYTES,
@@ -46,6 +49,9 @@ logger = logging.getLogger("shadowscan.source_orchestrator")
 HARD_MAX_FILES = MAX_FILES
 HARD_MAX_FILE_BYTES = MAX_FILE_BYTES
 HARD_MAX_TOTAL_BYTES = MAX_TOTAL_BYTES
+HARD_PER_FILE_TIMEOUT_S = 600.0
+HARD_MAX_SCAN_DURATION_S = 86_400.0
+HARD_MAX_CONCURRENT_FILES = 32
 
 
 def _now() -> datetime:
@@ -53,23 +59,57 @@ def _now() -> datetime:
 
 
 def resource_limits(config: dict | None = None) -> dict:
-    """سقف‌های اسکن را از config می‌خواند و در محدوده مجاز نگه می‌دارد."""
+    """سقف‌های اسکن سورس را از config اسکن و در نبود آن از Settings می‌خواند و در محدوده مجاز نگه می‌دارد."""
     raw = (config or {}).get("limits") or {}
 
-    def pick(key: str, hard: int) -> int:
-        try:
-            value = int(raw.get(key, hard))
-        except (TypeError, ValueError):
-            return hard
+    try:
+        from config import get_settings
 
+        settings = get_settings()
+    except Exception:
+        settings = None
+
+    def pick(key: str, hard: int, fallback: int) -> int:
+        try:
+            value = int(raw.get(key, fallback))
+        except (TypeError, ValueError):
+            return fallback
         return max(1, min(value, hard))
 
-    return {
-        "max_files": pick("max_files", HARD_MAX_FILES),
-        "max_file_bytes": pick("max_file_bytes", HARD_MAX_FILE_BYTES),
-        "max_total_bytes": pick("max_total_bytes", HARD_MAX_TOTAL_BYTES),
-    }
+    def pick_float(keys: tuple[str, ...], hard: float, fallback: float) -> float:
+        value = None
+        for key in keys:
+            if key in raw:
+                value = raw.get(key)
+                break
+        if value is None:
+            value = fallback
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return fallback
+        return max(0.1, min(number, hard))
 
+    return {
+        "max_files": pick("max_files", HARD_MAX_FILES, HARD_MAX_FILES),
+        "max_file_bytes": pick("max_file_bytes", HARD_MAX_FILE_BYTES, HARD_MAX_FILE_BYTES),
+        "max_total_bytes": pick("max_total_bytes", HARD_MAX_TOTAL_BYTES, HARD_MAX_TOTAL_BYTES),
+        "per_file_timeout_s": pick_float(
+            ("per_file_timeout_s", "per_file_timeout"),
+            HARD_PER_FILE_TIMEOUT_S,
+            float(getattr(settings, "per_file_timeout", DEFAULT_PER_FILE_TIMEOUT_S)),
+        ),
+        "max_scan_duration_s": pick_float(
+            ("max_scan_duration_s", "max_scan_duration"),
+            HARD_MAX_SCAN_DURATION_S,
+            float(getattr(settings, "max_scan_duration", DEFAULT_MAX_SCAN_DURATION_S)),
+        ),
+        "max_concurrent_files": pick(
+            "max_concurrent_files",
+            HARD_MAX_CONCURRENT_FILES,
+            int(getattr(settings, "max_concurrent_files", DEFAULT_MAX_CONCURRENT_FILES)),
+        ),
+    }
 
 class SourceScanOrchestrator:
     """اجرای اسکن سورس و ثبت یافته‌ها در دیتابیس."""
@@ -149,7 +189,7 @@ class SourceScanOrchestrator:
             merged["fingerprints"] = fp_counts
             merged["engine"] = "rule-based (no LLM/API)"
             scan.config = merged
-            scan.status = "completed"
+            scan.status = outcome.status
             scan.completed_at = _now()
             await self.session.commit()
 
@@ -202,7 +242,7 @@ class SourceScanOrchestrator:
             AnalyzerLog(
                 scan_id=uuid.UUID(str(self.scan_id)),
                 analyzer_name="source_rules",
-                status="completed",
+                status=outcome.status,
                 duration_ms=outcome.duration_ms,
                 items_checked=outcome.lines_scanned,
                 items_found=len(outcome.findings),

@@ -54,6 +54,37 @@ def report_summary(scan: dict, findings: list) -> dict:
         cat = str(finding.get("category") or "")
         by_category[cat] = by_category.get(cat, 0) + 1
 
+    config = scan.get("config") if isinstance(scan.get("config"), dict) else {}
+    source_summary = config.get("source") if isinstance(config, dict) else None
+    completion: dict = {}
+    if isinstance(source_summary, dict):
+        completion = {
+            key: source_summary[key]
+            for key in (
+                "status",
+                "files_discovered",
+                "files_scanned",
+                "files_failed",
+                "skipped_files",
+                "timeouts",
+                "parse_errors",
+                "decode_errors",
+                "long_lines_chunked",
+                "findings",
+                "duration_ms",
+            )
+            if key in source_summary
+        }
+
+    duration_seconds = None
+    started_at = scan.get("started_at")
+    completed_at = scan.get("completed_at")
+    try:
+        if started_at is not None and completed_at is not None:
+            duration_seconds = round((completed_at - started_at).total_seconds(), 3)
+    except Exception:
+        duration_seconds = None
+
     return {
         "scan_id": str(scan.get("id")),
         "target_id": str(scan.get("target_id")),
@@ -62,6 +93,8 @@ def report_summary(scan: dict, findings: list) -> dict:
         "total": len(findings),
         "by_severity": by_severity,
         "by_category": by_category,
+        "completion": completion,
+        "duration_seconds": duration_seconds,
         "generated_at": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -114,6 +147,14 @@ def _csv_safe(value) -> str:
 
 def render_html(scan: dict, findings: list) -> str:
     summary = report_summary(scan, findings)
+    completion = summary.get("completion") or {}
+    completion_html = ""
+    if completion:
+        completion_html = (
+            f"<div class='sub'>وضعیت تکمیل: {e(str(completion.get('status')))} · "
+            f"اسکن‌شده: {e(str(completion.get('files_scanned')))} · ناموفق: {e(str(completion.get('files_failed')))} · "
+            f"ردشده: {e(str(completion.get('skipped_files')))}</div>"
+        )
     e = html.escape
     rows = []
     details = []
@@ -178,7 +219,7 @@ h3{{margin:0 0 6px;font-size:15px}} .meta{{font-size:12px;color:#5f6673;margin-b
 .mono,pre{{font-family:Consolas,'Courier New',monospace;direction:ltr;text-align:left;font-size:12px;white-space:pre-wrap;word-break:break-all}}
 </style></head><body><div class='wrap'>
 <h1>گزارش اسکن ShadowScanner</h1>
-<div class='sub'>نوع: {e(str(scan.get('scan_type')))} · وضعیت: {e(str(scan.get('status')))} · تولید: {e(summary['generated_at'])} · شناسه اسکن: <span class='mono'>{e(str(scan.get('id')))}</span></div>
+<div class='sub'>نوع: {e(str(scan.get('scan_type')))} · وضعیت: {e(str(scan.get('status')))} · تولید: {e(summary['generated_at'])} · شناسه اسکن: <span class='mono'>{e(str(scan.get('id')))}</span></div>{completion_html}
 <div class='cards'>{sev_cards}<div class='card'><div class='n'>{summary['total']}</div><div class='l'>کل یافته‌ها</div></div></div>
 <h2>فهرست یافته‌ها</h2>
 <table><thead><tr><th>#</th><th>شدت</th><th>دسته</th><th>CWE</th><th>عنوان</th><th>محل</th></tr></thead><tbody>{''.join(rows) or '<tr><td colspan=6>یافته‌ای ثبت نشده است.</td></tr>'}</tbody></table>

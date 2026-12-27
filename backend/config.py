@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,6 +23,12 @@ class Settings(BaseSettings):
     request_timeout: int = 30
     max_crawl_depth: int = 2
     max_crawl_urls: int = 20
+
+    # سقف منابع اسکن سورس (v1.1) — با سقف سخت در core.source_orchestrator.resource_limits محدود می‌شوند
+    max_file_size: int = Field(default=512 * 1024, ge=1024, le=64 * 1024 * 1024)
+    per_file_timeout: float = Field(default=10.0, ge=0.1, le=600.0)
+    max_scan_duration: int = Field(default=1800, ge=1, le=86400)
+    max_concurrent_files: int = Field(default=1, ge=1, le=32)
 
     # API security — خالی بودن یعنی حالت توسعه محلی (بدون کلید)
     api_key: str = ""
@@ -71,6 +78,10 @@ class Settings(BaseSettings):
             "max_workers": self.max_workers,
             "max_crawl_depth": self.max_crawl_depth,
             "max_crawl_urls": self.max_crawl_urls,
+            "max_file_size": self.max_file_size,
+            "per_file_timeout": self.per_file_timeout,
+            "max_scan_duration": self.max_scan_duration,
+            "max_concurrent_files": self.max_concurrent_files,
         }
 
 

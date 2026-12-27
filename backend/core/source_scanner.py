@@ -19,12 +19,16 @@ import logging
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from analyzers.base import Confidence, EvidenceResult, FindingResult
 from core.finding_factory import make_finding
 from core.poc_templates import render_source_poc
 from core.severity_rubric import severity_rank
 from core.source_inventory import (
+    DEFAULT_MAX_CONCURRENT_FILES,
+    DEFAULT_MAX_SCAN_DURATION_S,
+    DEFAULT_PER_FILE_TIMEOUT_S,
     MAX_FILE_BYTES,
     MAX_FILES,
     MAX_LINE_CHARS,
@@ -39,6 +43,9 @@ logger = logging.getLogger("shadowscan.source_scanner")
 
 CONTEXT_LINES = 3
 MAX_EVIDENCE_CHARS = 4000
+
+# خطاهایی که فایل را "کامل اسکن‌نشده" حساب می‌کنند (در برابر decode/parse که پوشش جزئی دارند)
+_HARD_FAILURE_KINDS = {"timeout", "rule_error", "scan_timeout"}
 
 # قواعد تحلیل AST (چندخطی) — pattern استفاده نمی‌شود؛ یافته‌ها از core.source_ast می‌آیند
 AST_RULES: dict[str, SourceRule] = {
@@ -87,7 +94,34 @@ class SourceScanOutcome:
         self.files_scanned = 0
         self.lines_scanned = 0
         self.limited = False
+        self.failures: list[dict] = []
+        self.long_lines_chunked = 0
+        self.files_attempted = 0
+        self.files_discovered = 0
         self.duration_ms = 0
+
+    @property
+    def files_failed(self) -> int:
+        """تعداد فایل‌های یکتا با هر نوع خطای ثبت‌شده (timeout/parse/decode/rule)."""
+        return len({f.get("path") for f in self.failures if f.get("path")})
+
+    @property
+    def status(self) -> str:
+        """وضعیت نهایی اسکن: completed | partial | failed — اسکن ناقص هرگز completed نیست."""
+        if not self.failures and not self.limited:
+            return "completed"
+        hard_failed_paths = {
+            f.get("path")
+            for f in self.failures
+            if f.get("kind") in _HARD_FAILURE_KINDS and f.get("path")
+        }
+        raw_files = self.inventory.get("files", 0) if isinstance(self.inventory, dict) else 0
+        total_files = raw_files if isinstance(raw_files, int) else len(raw_files)
+        if self.files_scanned == 0 and total_files and len(hard_failed_paths) >= total_files:
+            return "failed"
+        if self.files_scanned == 0 and self.files_attempted == 0 and self.failures:
+            return "failed"
+        return "partial"
 
     def summary(self) -> dict:
         by_severity: dict[str, int] = {}
@@ -105,6 +139,16 @@ class SourceScanOutcome:
             "rule_hits": self.rule_hits,
             "limited": self.limited,
             "duration_ms": self.duration_ms,
+            "status": self.status,
+            "files_discovered": self.files_discovered,
+            "files_failed": self.files_failed,
+            "failures": self.failures[:200],
+            "failures_total": len(self.failures),
+            "timeouts": sum(1 for f in self.failures if f.get("kind") == "timeout"),
+            "parse_errors": sum(1 for f in self.failures if f.get("kind") == "parse_error"),
+            "decode_errors": sum(1 for f in self.failures if f.get("kind") == "decode_error"),
+            "long_lines_chunked": self.long_lines_chunked,
+            "skipped_files": len(self.skipped),
             "inventory": self.inventory,
         }
 
@@ -118,6 +162,9 @@ def scan_path(
     max_files: int = MAX_FILES,
     max_file_bytes: int = MAX_FILE_BYTES,
     max_total_bytes: int = MAX_TOTAL_BYTES,
+    per_file_timeout_s: float = DEFAULT_PER_FILE_TIMEOUT_S,
+    max_scan_duration_s: float = DEFAULT_MAX_SCAN_DURATION_S,
+    max_concurrent_files: int = DEFAULT_MAX_CONCURRENT_FILES,
 ) -> SourceScanOutcome:
     """ریشه را فهرست‌برداری و قواعد را روی فایل‌های قابل بررسی اجرا می‌کند."""
     started = time.perf_counter()
@@ -127,45 +174,80 @@ def scan_path(
         max_file_bytes=max_file_bytes,
         max_total_bytes=max_total_bytes,
     )
-    outcome = scan_inventory(inventory)
+    outcome = scan_inventory(
+        inventory,
+        per_file_timeout_s=per_file_timeout_s,
+        max_scan_duration_s=max_scan_duration_s,
+        max_concurrent_files=max_concurrent_files,
+    )
     outcome.duration_ms = int((time.perf_counter() - started) * 1000)
     return outcome
 
+def _line_chunks(line: str, size: int = MAX_LINE_CHARS, overlap: int = 256):
+    """خط بلند را به پنجره‌های هم‌پوشان تقسیم می‌کند تا کار هر regex محدود بماند
+    ولی پوشش خط کامل حفظ شود (به‌جای رد کردن کل خط یا کل فایل)."""
+    if len(line) <= size:
+        yield line
+        return
+    step = max(1, size - overlap)
+    for start in range(0, len(line), step):
+        yield line[start:start + size]
 
-def scan_inventory(inventory: Inventory) -> SourceScanOutcome:
-    """اجرای قواعد روی یک فهرست آماده (قابل تست بدون فایل)."""
-    outcome = SourceScanOutcome(root=str(inventory.root))
-    outcome.inventory = inventory.summary()
-    outcome.skipped = list(inventory.skipped)
-    outcome.limited = inventory.limited
 
-    seen: set[tuple[str, int, str]] = set()
+def _scan_one_file(file, root_str: str, per_file_timeout_s: float) -> dict:
+    """یک فایل را اسکن می‌کند؛ خطای هر فایل فقط همان فایل را متوقف می‌کند."""
+    started = time.perf_counter()
+    findings: list = []
+    rule_hits: dict[str, int] = {}
+    parse_errors: list[dict] = []
+    long_lines = 0
+    failure: dict | None = None
+    lines = file.lines
+    seen: set[tuple[int, str]] = set()
 
-    for file in inventory.files:
-        outcome.files_scanned += 1
-        lines = file.lines
-        outcome.lines_scanned += len(lines)
+    def _timed_out() -> bool:
+        return bool(per_file_timeout_s) and (time.perf_counter() - started) > per_file_timeout_s
+
+    try:
         in_tests = bool(TEST_PATH.search("/" + file.path))
 
         for rule in rules_for(file.language):
             if rule.skip_in_tests and in_tests:
                 continue
 
+            if _timed_out():
+                failure = {
+                    "path": file.path,
+                    "kind": "timeout",
+                    "reason": f"per-file timeout ({per_file_timeout_s}s) exceeded",
+                }
+                break
+
             hits = 0
 
             for index, line in enumerate(lines):
-                if not line or len(line) > MAX_LINE_CHARS:
+                if not line:
                     continue
 
-                match = rule.pattern.search(line)
+                if len(line) > MAX_LINE_CHARS:
+                    long_lines += 1
+                    chunks = _line_chunks(line)
+                else:
+                    chunks = (line,)
 
-                if match is None:
+                matched = False
+                for chunk in chunks:
+                    if rule.pattern.search(chunk):
+                        matched = True
+                        break
+
+                if not matched:
                     continue
 
                 if rule.skip_if is not None and rule.skip_if(line):
                     continue
 
-                dedupe_key = (file.path, index + 1, rule.cwe_id)
+                dedupe_key = (index + 1, rule.cwe_id)
 
                 if dedupe_key in seen:
                     continue
@@ -178,23 +260,24 @@ def scan_inventory(inventory: Inventory) -> SourceScanOutcome:
                     file_path=file.path,
                     lines=lines,
                     index=index,
-                    root=str(inventory.root),
+                    root=root_str,
                     line=line,
                 )
 
                 if finding is not None:
-                    outcome.findings.append(finding)
+                    findings.append(finding)
 
             if hits:
-                outcome.rule_hits[rule.id] = outcome.rule_hits.get(rule.id, 0) + hits
+                rule_hits[rule.id] = rule_hits.get(rule.id, 0) + hits
 
         # تحلیل AST پایتون: جریان داده‌ی چندخطی که regex تک‌خطی نمی‌بیند
-        if file.language == "python":
-            for hit in analyze_python("\n".join(lines)):
+        if file.language == "python" and failure is None:
+            ast_errors: list[dict] = []
+            for hit in analyze_python("\n".join(lines), ast_errors):
                 index = int(hit["line"]) - 1
                 if index < 0 or index >= len(lines):
                     continue
-                dedupe_key = (file.path, index + 1, hit["cwe"])
+                dedupe_key = (index + 1, hit["cwe"])
                 if dedupe_key in seen:
                     continue
                 seen.add(dedupe_key)
@@ -204,13 +287,125 @@ def scan_inventory(inventory: Inventory) -> SourceScanOutcome:
                     file_path=file.path,
                     lines=lines,
                     index=index,
-                    root=str(inventory.root),
+                    root=root_str,
                     line=lines[index],
                 )
                 if finding is not None:
                     finding.description = f"{hit['title']} — محل: {finding.location} (تحلیل AST)"
-                    outcome.findings.append(finding)
-                    outcome.rule_hits[rule.id] = outcome.rule_hits.get(rule.id, 0) + 1
+                    findings.append(finding)
+                    rule_hits[rule.id] = rule_hits.get(rule.id, 0) + 1
+            parse_errors = ast_errors
+    except Exception as exc:  # ایزولاسیون: خطای یک فایل کل اسکن را نمی‌کشد
+        failure = {
+            "path": file.path,
+            "kind": "rule_error",
+            "reason": f"{type(exc).__name__}: {exc}"[:300],
+        }
+
+    return {
+        "findings": findings,
+        "rule_hits": rule_hits,
+        "lines_scanned": len(lines),
+        "long_lines_chunked": long_lines,
+        "failure": failure,
+        "parse_errors": parse_errors,
+    }
+
+
+def scan_inventory(
+    inventory: Inventory,
+    *,
+    per_file_timeout_s: float = DEFAULT_PER_FILE_TIMEOUT_S,
+    max_scan_duration_s: float = DEFAULT_MAX_SCAN_DURATION_S,
+    max_concurrent_files: int = DEFAULT_MAX_CONCURRENT_FILES,
+) -> SourceScanOutcome:
+    """اجرای قواعد روی یک فهرست آماده (قابل تست بدون فایل).
+
+    ایزولاسیون فایل‌به‌فایل: خطای هر فایل (timeout/parse/decode/rule) ثبت می‌شود و
+    اسکن بقیه فایل‌ها ادامه پیدا می‌کند؛ وضعیت نهایی در outcome.status مشخص می‌شود
+    و اسکن ناقص هرگز completed گزارش نمی‌شود.
+    """
+    outcome = SourceScanOutcome(root=str(inventory.root))
+    outcome.inventory = inventory.summary()
+    outcome.skipped = list(inventory.skipped)
+    outcome.limited = inventory.limited
+    outcome.files_discovered = len(inventory.files) + len(inventory.skipped)
+
+    for warning in getattr(inventory, "warnings", []):
+        outcome.failures.append(
+            {
+                "path": warning.get("path", ""),
+                "kind": "decode_error",
+                "reason": warning.get("reason", "decode error"),
+            }
+        )
+
+    deadline = (time.monotonic() + max_scan_duration_s) if max_scan_duration_s else None
+    root_str = str(inventory.root)
+
+    def _merge(result: dict, file_path: str) -> None:
+        outcome.findings.extend(result["findings"])
+        for rule_id, count in result["rule_hits"].items():
+            outcome.rule_hits[rule_id] = outcome.rule_hits.get(rule_id, 0) + count
+        outcome.lines_scanned += result["lines_scanned"]
+        outcome.long_lines_chunked += result["long_lines_chunked"]
+        if result["failure"] is not None:
+            outcome.failures.append(result["failure"])
+        for err in result["parse_errors"]:
+            outcome.failures.append(
+                {
+                    "path": file_path,
+                    "kind": "parse_error",
+                    "reason": str(err.get("message") or "parse error")[:300],
+                }
+            )
+        if result["failure"] is None and not result["parse_errors"]:
+            outcome.files_scanned += 1
+
+    def _deadline_exceeded() -> bool:
+        return deadline is not None and time.monotonic() > deadline
+
+    workers = max(1, int(max_concurrent_files or 1))
+
+    if workers <= 1:
+        for file in inventory.files:
+            if _deadline_exceeded():
+                outcome.limited = True
+                outcome.failures.append(
+                    {
+                        "path": "",
+                        "kind": "scan_timeout",
+                        "reason": f"max scan duration ({max_scan_duration_s}s) reached",
+                    }
+                )
+                break
+            outcome.files_attempted += 1
+            _merge(_scan_one_file(file, root_str, per_file_timeout_s), file.path)
+    else:
+        executor = ThreadPoolExecutor(max_workers=workers)
+        try:
+            futures = {
+                executor.submit(_scan_one_file, file, root_str, per_file_timeout_s): file
+                for file in inventory.files
+            }
+            outcome.files_attempted = len(futures)
+            for future in as_completed(futures):
+                file = futures[future]
+                if _deadline_exceeded():
+                    outcome.limited = True
+                    outcome.failures.append(
+                        {
+                            "path": "",
+                            "kind": "scan_timeout",
+                            "reason": f"max scan duration ({max_scan_duration_s}s) reached",
+                        }
+                    )
+                    for pending in futures:
+                        pending.cancel()
+                    break
+                _merge(future.result(), file.path)
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
 
     # مرتب‌سازی قطعی: ابتدا شدت، سپس مسیر و شماره خط
     outcome.findings.sort(
@@ -220,9 +415,6 @@ def scan_inventory(inventory: Inventory) -> SourceScanOutcome:
     return outcome
 
 
-# ──────────────────────────────────────────────
-# BUILDERS
-# ──────────────────────────────────────────────
 def _build_finding(
     *,
     rule: SourceRule,

@@ -64,7 +64,7 @@ def test_inventory() -> None:
         paths = sorted(file.path for file in inventory.files)
         reasons = {item["path"]: item["reason"] for item in inventory.skipped}
 
-        check("فهرست‌برداری: فایل‌های مجاز", paths == ["src/app.py"], f"paths={paths}")
+        check("فهرست‌برداری: فایل‌های مجاز", paths == ["src/app.py", "src/bundle.min.js"], f"paths={paths}")
         check(
             "فهرست‌برداری: node_modules رد شد",
             "node_modules" in reasons
@@ -80,11 +80,11 @@ def test_inventory() -> None:
             and reasons.get("src/logo.png") == "unsupported language",
         )
         check("فهرست‌برداری: فایل باینری", reasons.get("src/blob.py") == "binary")
-        check("فهرست‌برداری: فایل minified", reasons.get("src/bundle.min.js") == "minified")
+        check("فهرست‌برداری: فایل خط‌بلند رد نمی‌شود (در اسکنر چانک می‌شود)", "src/bundle.min.js" not in reasons and "src/bundle.min.js" in paths)
         check("فهرست‌برداری: الگوی ignore", reasons.get("ignored_dir/skip.py") == "ignored")
 
         summary = inventory.summary()
-        check("خلاصه فهرست: تعداد و زبان‌ها", summary["files"] == 1 and summary["languages"] == {"python": 1})
+        check("خلاصه فهرست: تعداد و زبان‌ها", summary["files"] == 2 and summary["languages"] == {"python": 1, "javascript": 1})
 
         # سقف تعداد فایل‌ها
         for index in range(5):

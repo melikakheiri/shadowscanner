@@ -25,7 +25,10 @@ from pathlib import Path
 MAX_FILE_BYTES = 512 * 1024          # ۵۱۲ کیلوبایت برای هر فایل
 MAX_TOTAL_BYTES = 8 * 1024 * 1024    # ۸ مگابایت کل
 MAX_FILES = 2000                     # حداکثر تعداد فایل
-MAX_LINE_CHARS = 3000                # خط بلندتر از این (minified) بررسی نمی‌شود
+MAX_LINE_CHARS = 3000                # پنجرهٔ چانک برای خطوط بلند؛ خط بلندتر از این تکه‌تکه اسکن می‌شود (نه اینکه رد شود)
+DEFAULT_PER_FILE_TIMEOUT_S = 10.0    # مهلت پیش‌فرض بررسی هر فایل (ثانیه)
+DEFAULT_MAX_SCAN_DURATION_S = 1800     # مهلت کل اسکن سورس (ثانیه)
+DEFAULT_MAX_CONCURRENT_FILES = 1       # پیش‌فرض ترتیبی؛ با تنظیمات قابل افزایش
 
 SKIP_DIRS: frozenset[str] = frozenset(
     {
@@ -77,6 +80,7 @@ class Inventory:
     root: Path
     files: list[SourceFile] = field(default_factory=list)
     skipped: list[dict] = field(default_factory=list)
+    warnings: list[dict] = field(default_factory=list)
     total_bytes: int = 0
     limited: bool = False
 
@@ -91,6 +95,7 @@ class Inventory:
             "files": len(self.files),
             "bytes": self.total_bytes,
             "skipped": len(self.skipped),
+            "warnings": len(self.warnings),
             "limited": self.limited,
             "languages": languages,
         }
@@ -303,9 +308,8 @@ def _read_file(
 
     text = raw.decode("utf-8", errors="replace")
 
-    # فایل‌های minified: یک خط بسیار بلند ⇒ بررسی معنادار ممکن نیست
-    if any(len(line) > MAX_LINE_CHARS for line in text.splitlines()):
-        inventory.skipped.append({"path": rel, "reason": "minified"})
-        return None
+    if "\ufffd" in text:
+        # دیکود lossy: فایل اسکن می‌شود ولی به‌عنوان decode_error در گزارش ثبت می‌شود (پوشش ناقص)
+        inventory.warnings.append({"path": rel, "reason": "decode: utf-8 lossy replacement"})
 
     return SourceFile(path=rel, language=lang, text=text, size=size)

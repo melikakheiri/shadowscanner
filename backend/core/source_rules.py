@@ -215,7 +215,7 @@ _PYTHON: tuple[SourceRule, ...] = (
         category="insecure_deserialization",
         cwe_id="CWE-502",
         languages=("python",),
-        pattern=re.compile(r"(pickle\.loads?\(|marshal\.loads?\(|yaml\.load\((?!.*(Loader=|SafeLoader|safe_load)))"),
+        pattern=re.compile(r"(pickle\.loads?\(|marshal\.loads?\(|yaml\.load\((?!.{0,200}?(?:Loader=|SafeLoader|safe_load)))"),
         description=(
             "داده غیرقابل‌اعتماد با یک deserializer ناامن بارگذاری می‌شود. pickle و "
             "yaml.load بدون Loader امن می‌توانند منجر به اجرای کد شوند."
@@ -401,8 +401,8 @@ _JAVASCRIPT: tuple[SourceRule, ...] = (
         cwe_id="CWE-338",
         languages=("javascript",),
         pattern=re.compile(
-            r"(token|password|secret|otp|reset|session|nonce).*Math\.random\(\)"
-            r"|Math\.random\(\).*(token|password|secret|otp|reset|session|nonce)",
+            r"(token|password|secret|otp|reset|session|nonce).{0,160}?Math\.random\(\)"
+            r"|Math\.random\(\).{0,160}?(token|password|secret|otp|reset|session|nonce)",
             re.IGNORECASE,
         ),
         description="Math.random برای مقدار امنیتی استفاده شده و قابل پیش‌بینی است.",
