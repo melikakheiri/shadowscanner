@@ -108,6 +108,7 @@ def test_surfaces() -> None:
     def handler(method, url, kw):
         headers = kw.get("headers") or {}
         content = str(kw.get("content") or "")
+        data = kw.get("data") or {}
 
         if method == "GET":
             if "shadowscan'" in str(headers.get("User-Agent", "")) or "shadowscan'" in str(headers.get("Referer", "")):
@@ -147,6 +148,7 @@ def test_surfaces() -> None:
 
 def test_extra() -> None:
     async def handler(method, url, kw):
+        data = kw.get("data") or {}
 
         content = str(kw.get("content") or "")
         if method == "POST" and "/login" in url:
@@ -181,6 +183,7 @@ def test_extra() -> None:
 
 def test_session() -> None:
     def handler(method, url, kw):
+        data = kw.get("data") or {}
 
         if method == "POST" and "/login" in url:
             return FakeResponse(200, "wrong password") if data.get("username") == "admin" else FakeResponse(200, "no such user")
@@ -201,6 +204,7 @@ def test_session() -> None:
 
 def test_access() -> None:
     def handler(method, url, kw):
+        data = kw.get("data") or {}
 
         if method == "POST" and "/profile" in url:
             return FakeResponse(200, '{"role": "admin"}' if "role" in data else '{"role": "user"}')
