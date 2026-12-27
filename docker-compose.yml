@@ -4,7 +4,7 @@ services:
     container_name: shadowscan_db
     environment:
       POSTGRES_USER: shadowscan
-      POSTGRES_PASSWORD: shadowscan123
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shadowscan123}
       POSTGRES_DB: shadowscan
     ports:
       - "5434:5432"
@@ -23,12 +23,21 @@ services:
     container_name: shadowscan_api
     ports:
       - "8000:8000"
-    env_file: .env
+    # .env اختیاری است؛ مقادیر پیش‌فرض زیر در نبود آن استفاده می‌شوند
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://shadowscan:${POSTGRES_PASSWORD:-shadowscan123}@postgres:5432/shadowscanner}
+      API_KEY: ${API_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy
-    
+
     command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    volumes:
+      - ./backend:/app
+      - reports:/app/reports
 
   test-target:
     build:
@@ -52,3 +61,4 @@ services:
 
 volumes:
   pgdata:
+  reports:

@@ -1,3 +1,4 @@
+import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -7,11 +8,16 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
 
-output_dir = Path("/app/test_certs")
+# داخل Docker مسیر /app/test_certs است؛ بیرون از Docker پوشه‌ی کنار همین فایل
+# (قبلاً مسیر کانتینر هاردکد شده بود و اسکریپت روی host کار نمی‌کرد).
+output_dir = Path(
+    os.environ.get("TEST_CERTS_DIR")
+    or (Path("/app/test_certs") if Path("/app").is_dir() else Path(__file__).resolve().parent / "test_certs")
+)
 output_dir.mkdir(parents=True, exist_ok=True)
 
 private_key = rsa.generate_private_key(
-    public_exponent=65537,
+    public_exponent=65536,
     key_size=2048,
 )
 
@@ -19,9 +25,9 @@ now = datetime.now(timezone.utc)
 
 subject = issuer = x509.Name(
     [
-        x509.NameAttribute(NameOID.COUNTRY_NAME, "IR"),
+        x509.NameAttribute(x509.oid.NameOID.COUNTRY_NAME, "IR"),
         x509.NameAttribute(
-            NameOID.ORGANIZATION_NAME,
+            x509.NameOID.ORGANIZATION_NAME,
             "SHADOWSCAN Local Test",
         ),
         x509.NameAttribute(NameOID.COMMON_NAME, "localhost"),

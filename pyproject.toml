@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shadowscanner"
+version = "0.2.0"
+description = "Local, rule-based web and source security scanner (FastAPI + vanilla JS dashboard)"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.111.0",
+  "uvicorn[standard]>=0.30.1",
+  "sqlalchemy[asyncio]>=2.0.31",
+  "asyncpg>=0.29.0",
+  "pydantic>=2.7.4",
+  "pydantic-settings>=2.3.4",
+  "httpx>=0.27.0",
+  "dnspython>=2.6.1",
+  "cryptography>=42.0.8",
+  "python-multipart>=0.0.9",
+  "websockets>=12.0",
+]
+
+[project.scripts]
+shadowscanner = "cli:main"
+
+[tool.setuptools]
+package-dir = { "" = "backend" }
+packages = ["api", "api.routes", "analyzers", "core", "models"]
+py-modules = ["cli", "config", "main"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "B", "UP"]
+ignore = ["E501", "B008"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["analyzers", "api", "core", "models", "config", "cli"]
