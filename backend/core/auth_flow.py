@@ -134,6 +134,12 @@ async def login(client, cfg: dict) -> dict:
         fields[user_field] = cfg["username"]
         fields[pass_field] = cfg["password"]
 
+        # صفحه‌ی لاگین را اول می‌خوانیم تا کوکی‌های قبل از لاگین (برای بررسی Session Fixation) دیده شوند
+        try:
+            await client.get(cfg["login_url"])
+        except Exception:
+            pass
+
         try:
             response = await client.request(
                 "POST",

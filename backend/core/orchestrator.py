@@ -222,14 +222,23 @@ class ScanOrchestrator:
             }
         )
 
+        try:
+            await http_session.get(auth_config.login_url or self.target_url)
+        except Exception:
+            pass
+        pre_login = http_session.get_cookies()
         state = await login(http_session, cfg)
         http_session.set_auth(state)
+        post_login = http_session.get_cookies()
+        kept = sorted(name for name, value in pre_login.items() if post_login.get(name) == value)
+        rotated = sorted(name for name in pre_login if name in post_login and post_login[name] != pre_login[name])
 
         # هیچ مقدار سکرت در context ذخیره نمی‌شود
         self.context.login_session = {
             "auth_type": state.get("auth_type"),
             "cookie_names": sorted(state.get("cookies", {}).keys()),
             "header_names": sorted(state.get("headers", {}).keys()),
+            "cookie_rotation": {"kept": kept, "rotated": rotated},
         }
 
     async def _run_phase(
