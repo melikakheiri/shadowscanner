@@ -8,6 +8,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from config import get_settings
+from core.api_auth import ApiKeyMiddleware
 from models.database import close_db, init_db
 
 logging.basicConfig(level=logging.INFO)
@@ -19,6 +20,10 @@ settings = get_settings()
 async def lifespan(app: FastAPI):
     # Startup
     await init_db(settings.database_url)
+    reports_dir = Path(settings.reports_dir)
+    if not reports_dir.is_absolute():
+        reports_dir = Path(__file__).parent / settings.reports_dir
+    reports_dir.mkdir(parents=True, exist_ok=True)
     print(f"🚀 {settings.app_name} started")
     yield
     # Shutdown
@@ -29,14 +34,17 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="SHADOWSCAN API",
     description="پلتفرم ارزیابی امنیت وب",
-    version="0.1.0",
+    version="0.2.0",
     lifespan=lifespan,
 )
 
-# CORS (برای اتصال فرانت‌اند)
+# احراز هویت API (اگر API_KEY تنظیم شده باشد) — قبل از CORS
+app.add_middleware(ApiKeyMiddleware, api_key=settings.api_key)
+
+# CORS: فقط origen‌های مجاز (قبلاً «*» با credentials بود)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.cors_origin_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -52,6 +60,16 @@ from api.routes.triage import router as triage_router
 from api.routes.source_scans import router as source_scans_router
 # [SHADOWSCAN-PATCH] فاز ۶: دستیار قاعده‌ای (بدون API)
 from api.routes.assistant import router as assistant_router
+# [SHADOWSCAN-PATCH] تکمیل فیچرهای ناقص
+from api.routes.auth_configs import router as auth_configs_router
+from api.routes.reports import router as reports_router
+from api.routes.fingerprints import router as fingerprints_router
+from api.routes.engagements import router as engagements_router
+from api.routes.ws import router as ws_router
+
+# مدل‌های جدید را صریح import می‌کنیم تا create_all آن‌ها را بسازد
+import models.fingerprint  # noqa: E402,F401
+import models.engagement  # noqa: E402,F401
 
 app.include_router(targets_router, prefix="/api/targets", tags=["Targets"])
 app.include_router(scans_router, prefix="/api/scans", tags=["Scans"])
@@ -62,6 +80,12 @@ app.include_router(triage_router, prefix="/api/triage", tags=["Triage"])
 app.include_router(source_scans_router, prefix="/api/source-scans", tags=["Source Scans"])
 # [SHADOWSCAN-PATCH] دستیار قاعده‌ای — بدون مدل زبانی
 app.include_router(assistant_router, prefix="/api/assistant", tags=["Assistant"])
+# [SHADOWSCAN-PATCH] تکمیل فیچرهای ناقص
+app.include_router(auth_configs_router, prefix="/api/auth-configs", tags=["Auth Configs"])
+app.include_router(reports_router, prefix="/api/reports", tags=["Reports"])
+app.include_router(fingerprints_router, prefix="/api/fingerprints", tags=["Fingerprints"])
+app.include_router(engagements_router, prefix="/api/engagements", tags=["Engagements"])
+app.include_router(ws_router, tags=["Live"])
 
 
 # ── داشبورد وب (فاز ۵) ─────────────────────
@@ -88,5 +112,7 @@ async def health_check():
     return {
         "status": "ok",
         "app": settings.app_name,
-        "version": "0.1.0",
+        "version": "0.2.0",
+        "api_key_required": bool(settings.api_key),
+        "llm_enabled": bool(settings.ollama_url),
     }

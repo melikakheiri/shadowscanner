@@ -16,6 +16,9 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends
+
+from config import get_settings
+from core.llm import ask_ollama
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,7 +32,7 @@ from core.assistant import (
 )
 from core.source_rules import RULES
 from models.database import get_session
-from models.schemas import Evidence, Finding, Scan
+from models.schemas import Finding, Scan
 from models.triage import DEFAULT_STATUS, DEFAULT_VALIDATION, FindingTriage
 
 router = APIRouter()
@@ -42,6 +45,8 @@ MAX_ROWS = 500
 # ── Schemas ──────────────────────────────────
 class AssistantAsk(BaseModel):
     question: str = Field(min_length=1, max_length=MAX_QUESTION_LENGTH)
+    history: list[dict] = []
+    use_llm: bool = True
 
 
 class AssistantReply(BaseModel):
@@ -172,4 +177,43 @@ async def assistant_ask(
             suggestions=suggested_questions()[:3],
         ).as_dict()
 
-    return answer.as_dict()
+    payload = await _maybe_llm(data, answer.as_dict())
+    return payload
+
+
+# ── LLM محلی اختیاری (فاز ۷) ──────────────────
+EXPLAIN_KEYWORDS = ("توضیح", "چرا", "explain", "why", "how")
+
+
+async def _maybe_llm(data: "AssistantAsk", payload: dict) -> dict:
+    """
+    اگر Ollama تنظیم شده باشد و پرسش با دستیار قاعده‌ای جواب نگرفته باشد (یا کاربر
+    توضیح خواسته باشد)، پاسخ LLM محلی به ابتدای متن اضافه می‌شود. در هر خطا، پاسخ
+    قاعده‌ای دست‌نخورده برمی‌گردد. هیچ سکرتی به مدل نمی‌رود (redact در core/llm).
+    """
+    settings = get_settings()
+
+    if not settings.ollama_url or not getattr(data, "use_llm", True):
+        return payload
+
+    wants_explanation = payload.get("intent") == "unknown" or any(
+        key in (data.question or "").lower() for key in EXPLAIN_KEYWORDS
+    )
+
+    if not wants_explanation:
+        return payload
+
+    result = await ask_ollama(
+        data.question,
+        {"findings": payload.get("items") or [], "summary": payload.get("text", "")},
+        base_url=settings.ollama_url,
+        model=settings.ollama_model,
+        history=list(getattr(data, "history", None) or []),
+        timeout=float(settings.ollama_timeout),
+    )
+
+    if result.get("ok"):
+        payload["text"] = (result.get("text") or "").strip() + "\n\n" + payload.get("text", "")
+        payload["engine"] = f"ollama ({result.get('model', settings.ollama_model)}) + rule-based"
+
+    return payload

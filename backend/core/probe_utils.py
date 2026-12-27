@@ -6,6 +6,10 @@
     آنالایزر باید بدون ارسال هیچ درخواست اضافه‌ای خارج شود.
   • پارامترهای کاربر با تغییر جزئی تست می‌شوند؛ بدنه درخواست دستکاری نمی‌شود.
   • پاسخ‌ها فقط تا سقف مشخص خوانده می‌شوند تا حافظه/زمان کنترل شود.
+
+جدید در این patch: iter_targets / fetch_target — آنالایزرهای فعال علاوه بر
+پارامترهای GET، فرم‌های POST کشف‌شده را هم تست می‌کنند (قبلاً discovered_forms
+جمع می‌شد ولی هیچ تحلیل‌گری مصرفش نمی‌کرد).
 """
 
 from __future__ import annotations
@@ -15,8 +19,10 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 # سقف‌ها (کم و قابل پیش‌بینی، مثل هدف‌گیری «کم‌آزار» OpenHack)
 MAX_URLS = 3          # چند URL در هر آنالایزر بررسی شود
 MAX_PARAMS = 6        # از هر URL چند پارامتر
+MAX_FORMS = 3         # چند فرم POST
 MAX_REQUESTS = 30     # سقف کل درخواست‌های هر آنالایزر در یک اسکن
 MAX_BODY = 20000      # حداکثر کاراکتر خوانده‌شده از هر پاسخ
+FORM_PLACEHOLDER = "test"
 
 
 def active_allowed(session: object) -> bool:
@@ -62,6 +68,93 @@ def with_param(url: str, param: str, value: str) -> str:
     return urlunsplit(
         (parts.scheme, parts.netloc, parts.path, urlencode(result), "")
     )
+
+
+def post_forms(context, limit: int = MAX_FORMS) -> list[dict]:
+    """فرم‌های POST کشف‌شده با حداقل یک پارامتر."""
+    forms = []
+
+    for form in getattr(context, "discovered_forms", None) or []:
+        method = str(form.get("method", "GET")).upper()
+        params = [str(p) for p in (form.get("params") or [])]
+
+        if method == "POST" and form.get("url") and params:
+            forms.append({"url": form["url"], "method": "POST", "params": params})
+
+        if len(forms) >= limit:
+            break
+
+    return forms
+
+
+def has_testable_input(context) -> bool:
+    return bool(getattr(context, "discovered_params", None)) or bool(post_forms(context))
+
+
+def iter_targets(context) -> list[dict]:
+    """
+    همه‌ی نقاط تزریق قابل تست: پارامترهای GET (تا MAX_URLS × MAX_PARAMS) و
+    پارامترهای فرم‌های POST (تا MAX_FORMS × MAX_PARAMS).
+    هر آیتم: {"url", "param", "method", "form", "label"}
+    """
+    targets: list[dict] = []
+
+    for url, params in list((getattr(context, "discovered_params", None) or {}).items())[:MAX_URLS]:
+        for param in list(params)[:MAX_PARAMS]:
+            targets.append(
+                {"url": url, "param": str(param), "method": "GET", "form": None, "label": url}
+            )
+
+    for form in post_forms(context):
+        for param in form["params"][:MAX_PARAMS]:
+            targets.append(
+                {
+                    "url": form["url"],
+                    "param": param,
+                    "method": "POST",
+                    "form": {name: FORM_PLACEHOLDER for name in form["params"]},
+                    "label": f"{form['url']} (POST)",
+                }
+            )
+
+    return targets
+
+
+def body_for(target: dict, value: str | None) -> dict | None:
+    """بدنه‌ی فرم POST با مقدار تست در پارامتر هدف (None = مقدار پایه)."""
+    if target["method"] != "POST":
+        return None
+
+    data = dict(target["form"] or {})
+    data[target["param"]] = target["form"].get(target["param"], FORM_PLACEHOLDER) if value is None else value
+    return data
+
+
+async def fetch_target(session, target: dict, value: str | None):
+    """
+    ارسال درخواست تست: GET با پارامتر جایگزین‌شده، یا POST با بدنه‌ی فرم.
+    value=None یعنی درخواست پایه (بدون تزریق).
+    """
+    if target["method"] == "POST":
+        return await session.request("POST", target["url"], data=body_for(target, value))
+
+    if value is None:
+        return await session.get(target["url"])
+
+    return await session.get(with_param(target["url"], target["param"], value))
+
+
+def describe_request(target: dict, value: str | None) -> str:
+    """متن قابل نمایش درخواست برای شواهد."""
+    if target["method"] == "POST":
+        body = body_for(target, value) or {}
+        encoded = "&".join(f"{k}={v}" for k, v in body.items())
+        return f"POST {target['url']}\n{encoded}"
+
+    if value is None:
+        return f"GET {target['url']}"
+
+    return f"GET {with_param(target['url'], target['param'], value)}"
 
 
 def body_of(response: object) -> str:

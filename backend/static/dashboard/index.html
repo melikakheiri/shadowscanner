@@ -17,20 +17,20 @@
         </div>
       </div>
 
-      <p class="brand-note">
+      <p class="brand-note" data-i18n="app.sub">
         اسکن وب و سورس‌کد، کاملاً محلی و قاعده‌ای — بدون هیچ API یا مدل زبانی.
       </p>
 
       <nav class="nav" id="nav">
-        <a class="nav-item" href="#/overview" data-view="overview">نمای کلی</a>
-        <a class="nav-item" href="#/findings" data-view="findings">
+        <a class="nav-item" href="#/overview" data-view="overview" data-i18n="nav.overview">نمای کلی</a>
+        <a class="nav-item" href="#/findings" data-view="findings" data-i18n="nav.findings">
           یافته‌ها <span class="nav-badge" id="nav-findings-count">۰</span>
         </a>
-        <a class="nav-item" href="#/scans" data-view="scans">اسکن‌های وب</a>
-        <a class="nav-item" href="#/source" data-view="source">اسکن سورس‌کد</a>
-        <a class="nav-item" href="#/targets" data-view="targets">هدف‌ها</a>
-        <a class="nav-item" href="#/assistant" data-view="assistant">دستیار</a>
-        <a class="nav-item nav-link" href="/docs" target="_blank" rel="noreferrer">مستندات API ↗</a>
+        <a class="nav-item" href="#/scans" data-view="scans" data-i18n="nav.scans">اسکن‌های وب</a>
+        <a class="nav-item" href="#/source" data-view="source" data-i18n="nav.source">اسکن سورس‌کد</a>
+        <a class="nav-item" href="#/targets" data-view="targets" data-i18n="nav.targets">هدف‌ها</a>
+        <a class="nav-item" href="#/assistant" data-view="assistant" data-i18n="nav.assistant">دستیار</a>
+        <a class="nav-item nav-link" href="/docs" target="_blank" rel="noreferrer" data-i18n="nav.docs">مستندات API ↗</a>
       </nav>
 
       <div class="sidebar-foot">
@@ -44,7 +44,9 @@
         <h1 id="page-title">نمای کلی</h1>
         <div class="topbar-actions">
           <span class="hint" id="last-refresh"></span>
-          <button type="button" class="btn btn-ghost" data-action="refresh">به‌روزرسانی</button>
+          <button type="button" class="btn btn-ghost" data-action="toggle-theme" id="theme-toggle" aria-label="تغییر تم روشن/تیره">☀️ روشن</button>
+          <button type="button" class="btn btn-ghost" data-action="toggle-lang" id="lang-toggle" title="فارسی / English">EN</button>
+          <button type="button" class="btn btn-ghost" data-action="refresh" data-i18n="top.refresh">به‌روزرسانی</button>
         </div>
       </header>
 

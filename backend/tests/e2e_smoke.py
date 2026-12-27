@@ -1,0 +1,388 @@
+"""
+تست سرتسرّی (e2e) با PostgreSQL و HTTP واقعی — چیزی که PATCH_NOTES فقط «دستی» انجام داده بود.
+
+این اسکریپت خودش زیرساخت را بالا می‌آورد:
+  • PostgreSQL: اگر pgserver نصب باشد، یک نمونه‌ی جاسازی‌شده می‌سازد؛ وگرنه DATABASE_URL لازم است.
+  • اپ اصلی (main:app) و یک «هدف آزمایشگاهی» عمداً آسیب‌پذیر روی پورت‌های آزاد با uvicorn.
+
+سپس کل زنجیره را بررسی می‌کند: health، target، auth-config (لاگین فرمی)، اسکن lab-active
+با لغو، یافته‌های SQLi/XSS/Open Redirect، اثر انگشت و diff، گزارش HTML/CSV/SARIF،
+تریاژ، engagements، WebSocket، اسکن سورس و دستیار.
+
+اجرا (از پوشه backend):
+    python tests/e2e_smoke.py
+    DATABASE_URL=postgresql+asyncpg://user:pass@host:5432/db python tests/e2e_smoke.py
+"""
+
+import asyncio
+import json
+import os
+import socket
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from urllib.parse import parse_qsl, urlsplit
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BACKEND_DIR))
+os.chdir(BACKEND_DIR)
+
+RESULTS: list[tuple[str, bool, str]] = []
+LAB: dict = {"requests": [], "protected_cookies": []}
+LOCK = threading.Lock()
+
+
+def check(name: str, condition, detail: str = "") -> None:
+    RESULTS.append((name, bool(condition), detail))
+    print(("✔ " if condition else "✘ ") + name + ("" if condition else f"  — {detail}"), flush=True)
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+# ── دیتابیس ────────────────────────────────────
+def start_db():
+    url = os.environ.get("DATABASE_URL")
+    if url:
+        return url, None
+
+    try:
+        import pgserver
+    except ImportError:
+        print("pgserver نصب نیست و DATABASE_URL تنظیم نشده؛ تست سرتسرّی انجام نشد")
+        sys.exit(2)
+
+    server = pgserver.get_server(os.path.expanduser("~/.shadowscanner-pgdata"))
+    query = dict(parse_qsl(urlsplit(server.get_uri("postgres")).query))
+    url = f"postgresql+asyncpg://postgres@/postgres?host={query['host']}&port={query.get('port', '5432')}"
+
+    # هر اجرا با دیتابیسِ تمام شروع می‌شود تا نتیجه به اجرای قبلی وابسته نباشد
+    import asyncpg
+
+    async def reset():
+        conn = await asyncpg.connect(host=query["host"], port=int(query.get("port", "5432")), user="postgres", database="postgres")
+        await conn.execute("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;")
+        await conn.close()
+
+    asyncio.run(reset())
+    os.environ["DATABASE_URL"] = url
+    return url, server
+
+
+# ── هدف آزمایشگاهی ─────────────────────────────
+def build_lab_app():
+    from fastapi import FastAPI, Request, Response
+    from fastapi.responses import RedirectResponse
+
+    app = FastAPI(title="ShadowScanner e2e lab target", openapi_url=None, docs_url=None, redoc_url=None)
+
+    @app.middleware("http")
+    async def log_requests(request: Request, call_next):
+        with LOCK:
+            LAB["requests"].append((time.time(), request.method, request.url.path))
+        return await call_next(request)
+
+    @app.get("/")
+    def index(response: Response):
+        response.headers["Content-Security-Policy"] = "default-src 'self' 'unsafe-inline' 'unsafe-eval'"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Powered-By"] = "PHP/8.2"
+        return Response(
+            "<html><body>"
+            '<a href="/search?q=1">search</a>'
+            '<a href="/login?next=/home">login</a>'
+            '<a href="/api/items?id=1">items</a>'
+            '<a href="/contact">contact</a>'
+            '<a href="/protected">protected</a>'
+            "</body></html>",
+            media_type="text/html",
+        )
+
+    @app.get("/search")
+    def search(q: str = ""):
+        results = 0 if "1 AND 1=2" in q else 3
+        body = f"<p>Results for: {q}</p><ul>" + "".join(f"<li>item {i}</li>" for i in range(results)) + "</ul>"
+        if "'" in q:
+            body += "<div>You have an error in your SQL syntax; check the manual</div>"
+        return Response(body, media_type="text/html")
+
+    @app.get("/api/items")
+    def items(id: str = "1"):
+        if "'" in id:
+            return Response("unclosed quotation mark before character", media_type="text/plain", status_code=500)
+        count = 0 if "1 AND 1=2" in id else 3
+        return {"items": [{"id": i} for i in range(count)]}
+
+    @app.get("/login")
+    def login(next: str = "/"):
+        return RedirectResponse(next, status_code=302)
+
+    @app.get("/contact")
+    def contact_form():
+        return Response(
+            "<form method='post' action='/contact'><input name='message'><textarea name='body'></textarea></form>",
+            media_type="text/html",
+        )
+
+    @app.post("/contact")
+    async def contact_submit(request: Request):
+        form = await request.form()
+        message = str(form.get("message", ""))
+        body = f"<html>Thanks: {message}</html>"
+        if "'" in message:
+            body += "<div>You have an error in your SQL syntax</div>"
+        return Response(body, media_type="text/html")
+
+    @app.post("/login")
+    async def do_login(request: Request):
+        form = await request.form()
+        if form.get("username") == "tester" and form.get("password") == "secret":
+            response = RedirectResponse("/protected", status_code=302)
+            response.set_cookie("session", "e2e-session-token")
+            return response
+        return Response("invalid credentials", status_code=401)
+
+    @app.get("/protected")
+    def protected(request: Request):
+        with LOCK:
+            LAB["protected_cookies"].append(request.headers.get("cookie", ""))
+        if "session=e2e-session-token" not in request.headers.get("cookie", ""):
+            return Response("forbidden", status_code=403)
+        return Response("<html>PROTECTED OK</html>", media_type="text/html")
+
+    @app.get("/slowpath")
+    def slow_index():
+        return Response("<html>" + "".join(f'<a href="/slowpath/{i}">s</a>' for i in range(12)) + "</html>", media_type="text/html")
+
+    @app.get("/slowpath/{n}")
+    def slow_page(n: int):
+        time.sleep(3)
+        return Response(f"<html>slow {n}</html>", media_type="text/html")
+
+    return app
+
+
+def run_uvicorn(app, port: int):
+    import uvicorn
+
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(150):
+        if server.started:
+            return server
+        time.sleep(0.1)
+    raise RuntimeError("uvicorn did not start")
+
+
+def api(base: str, method: str, path: str, body=None, headers=None):
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(
+        base.rstrip("/") + path, data=data, method=method,
+        headers={"Accept": "application/json", **({"Content-Type": "application/json"} if data else {}), **(headers or {})},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=60) as response:
+            raw = response.read()
+            status = response.status
+    except urllib.error.HTTPError as exc:
+        raw = exc.read()
+        status = exc.code
+    text = raw.decode("utf-8", "replace")
+    try:
+        return status, json.loads(text)
+    except Exception:
+        return status, text
+
+
+def wait_scan(base: str, scan_id: str, timeout: float = 90):
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        status, scan = api(base, "GET", f"/api/scans/{scan_id}")
+        if status == 200:
+            last = scan
+            if scan["status"] in ("completed", "failed", "cancelled"):
+                return scan
+        time.sleep(0.5)
+    return last
+
+
+def main() -> int:
+    db_url, server = start_db()
+    print(f"database: {db_url.split('@')[-1]}")
+
+    reports_dir = tempfile.mkdtemp(prefix="shadowscanner-reports-")
+    os.environ["REPORTS_DIR"] = reports_dir
+    os.environ["API_KEY"] = ""
+
+    import main as main_module  # noqa: E402  (بعد از تنظیم env)
+
+    app_port, lab_port = free_port(), free_port()
+    run_uvicorn(main_module.app, app_port)
+    run_uvicorn(build_lab_app(), lab_port)
+    base = f"http://127.0.0.1:{app_port}"
+    lab = f"http://127.0.0.1:{lab_port}"
+    time.sleep(0.5)
+
+    # ── ۱) health ──
+    status, health = api(base, "GET", "/api/health")
+    check("health: 200 و api_key_required", status == 200 and health.get("api_key_required") is False, str(health))
+
+    # ── ۲) target + auth config ──
+    status, target = api(base, "POST", "/api/targets/", {"name": "lab", "base_url": lab + "/"})
+    check("target: ساخته شد", status in (200, 201) and target.get("id"), str(target))
+    target_id = target["id"]
+
+    status, auth_cfg = api(base, "POST", "/api/auth-configs/", {
+        "target_id": target_id, "auth_type": "form", "login_url": lab + "/login",
+        "username": "tester", "password": "secret",
+    })
+    check("auth-config: ساخته شد و رمز برنمی‌گردد", status == 201 and "secret" not in json.dumps(auth_cfg), str(auth_cfg))
+    auth_id = auth_cfg.get("id")
+
+    status, test_result = api(base, "POST", f"/api/auth-configs/{auth_id}/test", {})
+    check("auth-config: تست لاگین فرمی کوکی نشست می‌گیرد", status == 200 and test_result.get("ok") and "session" in test_result.get("cookie_names", []), str(test_result))
+
+    status, _ = api(base, "POST", "/api/scans/start", {"target_id": target_id, "authorized_by": "", "confirmed": True})
+    check("safeguard: اسکن بدون مجوز رد می‌شود (400)", status == 400)
+    status, _ = api(base, "POST", "/api/scans/start", {"target_id": target_id, "authorized_by": "t", "confirmed": True, "scan_type": "bogus"})
+    check("scan_type نامعتبر رد می‌شود (400)", status == 400)
+
+    # ── ۳) اسکن کامل با لاگین ──
+    status, scan = api(base, "POST", "/api/scans/start", {
+        "target_id": target_id, "authorized_by": "e2e", "confirmed": True, "scan_type": "full",
+        "auth_config_id": auth_id, "config": {"profile": "lab-active", "rate_limit": 40},
+    })
+    check("scan: شروع شد", status == 200 and scan["status"] == "pending", str(scan))
+    scan = wait_scan(base, scan["id"])
+    check("scan: completed", scan and scan["status"] == "completed", json.dumps(scan, ensure_ascii=False)[:300] if scan else "none")
+    scan_id = scan["id"]
+    cfg = scan.get("config") or {}
+    check("scan: احراز هویت هدف اعمال شد (بدون نشت رمز)", (cfg.get("auth") or {}).get("cookie_names") == ["session"] and "secret" not in json.dumps(cfg), str(cfg.get("auth")))
+    check("scan: کوکی نشست به درخواست‌های هدف تزریق شد", any("session=e2e-session-token" in c for c in LAB["protected_cookies"]), str(LAB["protected_cookies"][:3]))
+    check("scan: سقف‌های ترافیک در config ثبت شد", (cfg.get("limits") or {}).get("rate_limit") == 40, str(cfg.get("limits")))
+
+    status, findings = api(base, "GET", f"/api/findings/?scan_id={scan_id}")
+    items = findings if isinstance(findings, list) else findings.get("items", findings.get("findings", []))
+    categories = {f.get("category") for f in items}
+    methods = {(f.get("category"), f.get("http_method")) for f in items}
+    check("findings: SQLi روی GET و POST کشف شد", ("sqli", "GET") in methods and ("sqli", "POST") in methods, str(sorted(methods))[:300])
+    check("findings: XSS کشف شد", "xss" in categories, str(categories))
+    check("findings: Open Redirect کشف شد", "open_redirect" in categories, str(categories))
+    check("findings: هدرهای ناامن گزارش شد", "misconfiguration" in categories, str(categories))
+    check("findings: fingerprint ثبت شد (new >= 1)", (cfg.get("fingerprints") or {}).get("new", 0) >= 1, str(cfg.get("fingerprints")))
+
+    # ── ۴) تریاژ ──
+    status, inbox = api(base, "GET", "/api/triage/")
+    check("triage: اینباکس برمی‌گردد", status == 200, str(inbox)[:200])
+    first_finding = items[0]["id"] if items else None
+    if first_finding:
+        status, _ = api(base, "PATCH", f"/api/triage/{first_finding}", {"status": "resolved", "validation": "validated", "note": "e2e"})
+        check("triage: PATCH وضعیت", status == 200, str(status))
+
+    # ── ۵) گزارش‌ها ──
+    for fmt, needle in (("html", 'dir="rtl"'), ("csv", "\ufeff"), ("sarif", '"2.1.0"'), ("json", "ShadowScanner")):
+        status, report = api(base, "POST", f"/api/reports/{scan_id}?format={fmt}")
+        ok = status == 200 and report.get("download_url")
+        content = ""
+        if ok:
+            with urllib.request.urlopen(base + report["download_url"], timeout=30) as response:
+                content = response.read().decode("utf-8", "replace")
+        check(f"report {fmt}: تولید و دانلود", ok and needle in content and len(content) > 50, f"{status} {str(report)[:120]} len={len(content)}")
+
+    status, reports = api(base, "GET", f"/api/reports/{scan_id}")
+    check("report: فهرست گزارش‌ها در جدول reports", status == 200 and len(reports) == 4, str(reports)[:120])
+
+    # ── ۶) اسکن دوم + diff ──
+    status, scan2 = api(base, "POST", "/api/scans/start", {"target_id": target_id, "authorized_by": "e2e", "confirmed": True, "scan_type": "quick", "config": {"profile": "safe"}})
+    scan2 = wait_scan(base, scan2["id"])
+    check("scan quick: فقط analysis و completed", scan2 and scan2["status"] == "completed", str(scan2)[:200])
+    status, s2 = api(base, "GET", f"/api/findings/?scan_id={scan2['id']}")
+    s2_items = s2 if isinstance(s2, list) else s2.get("items", [])
+    print("   scan2 findings:", [(f.get("category"), f.get("title")[:40]) for f in s2_items], "| config keys:", list((scan2.get("config") or {}).keys()))
+    status, diff = api(base, "GET", f"/api/fingerprints/scans/{scan2['id']}/diff")
+    check("fingerprint: diff نسبت به اسکن قبلی (تکراری >= 1)", status == 200 and diff.get("recurring", 0) >= 1, str(diff))
+    status, fps = api(base, "GET", f"/api/fingerprints/?target_id={target_id}")
+    check("fingerprint: فهرست", status == 200 and len(fps) >= 1, str(fps)[:120])
+
+    # ── ۷) engagements ──
+    status, engagements = api(base, "GET", "/api/engagements/")
+    check("engagements: audit trail با IP", status == 200 and len(engagements) >= 2 and all(e.get("client_ip") for e in engagements), str(engagements)[:200])
+
+    # ── ۸) WebSocket ──
+    async def ws_check():
+        import websockets
+
+        async with websockets.connect(f"ws://127.0.0.1:{app_port}/ws/scans") as ws:
+            message = json.loads(await asyncio.wait_for(ws.recv(), 5))
+            return isinstance(message.get("scans"), list) and any(s["id"] == scan_id for s in message["scans"])
+
+    try:
+        check("websocket: snapshot اسکن‌ها", asyncio.run(ws_check()))
+    except Exception as exc:
+        check("websocket: snapshot اسکن‌ها", False, repr(exc))
+
+    # ── ۹) لغو واقعی ──
+    status, slow_target = api(base, "POST", "/api/targets/", {"name": "slow", "base_url": lab + "/slowpath"})
+    status, slow_scan = api(base, "POST", "/api/scans/start", {"target_id": slow_target["id"], "authorized_by": "e2e", "confirmed": True, "scan_type": "passive", "config": {"profile": "safe", "crawl": {"max_depth": 2, "max_urls": 20}}})
+    time.sleep(1.5)
+    status, cancel_result = api(base, "DELETE", f"/api/scans/{slow_scan['id']}")
+    check("cancel: DELETE پذیرفته و پرچم لغو فعال", status == 200 and cancel_result.get("cancel_flag_set") is True, str(cancel_result))
+    with LOCK:
+        count_at_cancel = len([r for r in LAB["requests"] if r[2].startswith("/slowpath")])
+    time.sleep(6)
+    final = api(base, "GET", f"/api/scans/{slow_scan['id']}")[1]
+    with LOCK:
+        count_after = len([r for r in LAB["requests"] if r[2].startswith("/slowpath")])
+    check("cancel: وضعیت نهایی cancelled است (نه completed)", final["status"] == "cancelled", str(final.get("status")))
+    check("cancel: درخواست‌های جدید بعد از لغو متوقف شد", count_after <= count_at_cancel + 2, f"before={count_at_cancel} after={count_after}")
+
+    # ── ۱۰) اسکن سورس + SARIF ──
+    src_dir = Path(tempfile.mkdtemp(prefix="shadowscanner-src-"))
+    (src_dir / "app.py").write_text(
+        'import os\n\ndef get_user(conn, user_id):\n'
+        '    query = f"SELECT * FROM users WHERE id = {user_id}"\n'
+        '    cur = conn.cursor()\n'
+        '    cur.execute(query)\n'
+        '    return cur.fetchone()\n\n'
+        'AWS_KEY = "AKIAIOSFODNN7EXAMPLE"\n'
+        'db_url = "postgresql://admin:S3cret@db.internal/app"\n',
+        encoding="utf-8",
+    )
+    status, src_scan = api(base, "POST", "/api/source-scans/start", {"path": str(src_dir), "authorized_by": "e2e", "confirmed": True})
+    src_scan = wait_scan(base, src_scan["id"], timeout=60)
+    check("source scan: completed", src_scan and src_scan["status"] == "completed", str(src_scan)[:200])
+    status, src_findings = api(base, "GET", f"/api/findings/?scan_id={src_scan['id']}")
+    src_items = src_findings if isinstance(src_findings, list) else src_findings.get("items", [])
+    src_cats = {f.get("category") for f in src_items}
+    check("source scan: سکرت و SQLi با f-string کشف شد", "hardcoded_secret" in src_cats and "sqli" in src_cats, str(src_cats))
+    check("source scan: مقدار سکرت در گزارش redact شده", all("S3cret" not in json.dumps(f, ensure_ascii=False) and "AKIAIOSFODNN7EXAMPLE" not in json.dumps(f, ensure_ascii=False) for f in src_items), str(src_items)[:300])
+    status, report = api(base, "POST", f"/api/reports/{src_scan['id']}?format=sarif")
+    with urllib.request.urlopen(base + report["download_url"], timeout=30) as response:
+        sarif = json.loads(response.read().decode("utf-8"))
+    check("source scan: SARIF با محل path:line", bool(sarif["runs"][0]["results"]) and sarif["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "app.py")
+
+    # ── ۱۱) دستیار ──
+    status, answer = api(base, "POST", "/api/assistant/ask", {"question": "یافته‌های بحرانی چیست؟"})
+    check("assistant: پاسخ ساخت‌یافته", status == 200 and answer.get("intent") in ("critical", "severity") and "text" in answer, str(answer)[:200])
+
+    failed = [item for item in RESULTS if not item[1]]
+    print(f"\n{len(RESULTS) - len(failed)}/{len(RESULTS)} تست سرتسرّی موفق")
+    if failed:
+        print("موارد ناموفق:")
+        for name, _, detail in failed:
+            print(f"  • {name} {detail}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    code = main()
+    os._exit(code)  # سرورها/دیتابیس جاسازی‌شده بدون منتظرماندن بسته شوند

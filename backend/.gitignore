@@ -4,7 +4,10 @@
 !.env.example
 *.key
 *.pem
-backend/test_certs/
+.secret_key
+
+# TLS lab target: certificate is tracked, private key never
+test_certs/*.key
 
 # Python
 __pycache__/
@@ -13,6 +16,7 @@ __pycache__/
 venv/
 .pytest_cache/
 .mypy_cache/
+.ruff_cache/
 
 # IDEs and operating systems
 .vscode/
@@ -23,6 +27,7 @@ venv/
 *.log
 logs/
 data/
+reports/
 
 # Future frontend
 node_modules/

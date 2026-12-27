@@ -6,8 +6,9 @@
 
 دو شرط اجرا:
   ۱) پروفایل اسکن اجازه تست فعال بدهد (allow_active_checks) — وگرنه هیچ درخواستی ارسال نمی‌شود.
-  ۲) آنالایزر کشف محتوا پارامترهایی پیدا کرده باشد (context.discovered_params).
+  ۲) آنالایزر کشف محتوا پارامترهایی پیدا کرده باشد (context.discovered_params) یا فرم POST.
 
+جدید در این patch: فرم‌های POST کشف‌شده هم (بدون تغییر داده) تست می‌شوند.
 هیچ‌گاه داده‌ای تغییر نمی‌دهد و فقط یک کوتیشن یا شرط بولی بی‌خطر تزریق می‌شود.
 """
 
@@ -26,14 +27,15 @@ from analyzers.base import (
 )
 from core.finding_factory import make_finding
 from core.probe_utils import (
-    MAX_PARAMS,
     MAX_REQUESTS,
-    MAX_URLS,
     active_allowed,
     body_of,
+    describe_request,
+    fetch_target,
+    has_testable_input,
+    iter_targets,
     profile_name,
     status_of,
-    with_param,
 )
 
 logger = logging.getLogger("shadowscan.analyzers.sqli")
@@ -76,12 +78,12 @@ def _boolean_differs(truthy: str, falsy: str) -> bool:
 
 class SqlInjectionAnalyzer(BaseAnalyzer):
     name = "sqli"
-    description = "تشخیص SQL Injection با تست خطا و شرط بولی روی پارامترهای کشف‌شده"
+    description = "تشخیص SQL Injection با تست خطا و شرط بولی روی پارامترهای GET و فرم‌های POST"
     phase = ScanPhase.VULN_TESTING
     category = "sqli"
 
     async def should_run(self, context: ScanContext) -> bool:
-        return bool(self.enabled and context.discovered_params)
+        return bool(self.enabled and has_testable_input(context))
 
     async def analyze(
         self,
@@ -99,134 +101,131 @@ class SqlInjectionAnalyzer(BaseAnalyzer):
         findings: list[FindingResult] = []
         budget = MAX_REQUESTS
 
-        for url, params in list(context.discovered_params.items())[:MAX_URLS]:
-            for param in list(params)[:MAX_PARAMS]:
-                if budget <= 0:
-                    return findings
+        for target in iter_targets(context):
+            url = target["url"]
+            param = target["param"]
 
-                # ── ۱) پاسخ پایه ──
-                try:
-                    baseline = await session.get(url)
-                    budget -= 1
-                except Exception as exc:
-                    logger.debug("sqli: درخواست پایه ناموفق %s: %s", url, exc)
-                    continue
+            if budget <= 0:
+                return findings
 
-                baseline_body = body_of(baseline)
+            # ── ۱) پاسخ پایه ──
+            try:
+                baseline = await fetch_target(session, target, None)
+                budget -= 1
+            except Exception as exc:
+                logger.debug("sqli: درخواست پایه ناموفق %s: %s", url, exc)
+                continue
 
-                if ERROR_RE.search(baseline_body):
-                    continue  # خود صفحه خطای SQL است؛ مقایسه بی‌اعتبار
+            baseline_body = body_of(baseline)
 
-                # ── ۲) تزریق کوتیشن ──
-                injected_url = with_param(url, param, "'")
+            if ERROR_RE.search(baseline_body):
+                continue  # خود صفحه خطای SQL است؛ مقایسه بی‌اعتبار
 
-                try:
-                    probe = await session.get(injected_url)
-                    budget -= 1
-                except Exception:
-                    continue
+            # ── ۲) تزریق کوتیشن ──
+            try:
+                probe = await fetch_target(session, target, "'")
+                budget -= 1
+            except Exception:
+                continue
 
-                probe_body = body_of(probe)
+            probe_body = body_of(probe)
 
-                if ERROR_RE.search(probe_body):
-                    snippet = _error_snippet(probe_body)
-                    findings.append(
-                        make_finding(
-                            title=f"SQL Injection (خطای پایگاه داده) در پارامتر «{param}»",
-                            category="sqli",
-                            location=url,
-                            target=target_url,
-                            description=(
-                                "با قرار دادن یک کوتیشن در پارامتر «"
-                                f"{param}» سرور خطای SQL برگرداند. این یعنی ورودی کاربر "
-                                "بدون پارامتری‌شدن وارد کوئری می‌شود و امکان دستکاری کوئری وجود دارد."
+            if ERROR_RE.search(probe_body):
+                snippet = _error_snippet(probe_body)
+                findings.append(
+                    make_finding(
+                        title=f"SQL Injection (خطای پایگاه داده) در پارامتر «{param}»",
+                        category="sqli",
+                        location=url,
+                        target=target_url,
+                        description=(
+                            "با قرار دادن یک کوتیشن در پارامتر «"
+                            f"{param}» سرور خطای SQL برگرداند. این یعنی ورودی کاربر "
+                            "بدون پارامتری‌شدن وارد کوئری می‌شود و امکان دستکاری کوئری وجود دارد."
+                        ),
+                        confidence=Confidence.FIRM,
+                        parameter=param,
+                        http_method=target["method"],
+                        evidence_summary=(
+                            f"{target['method']} {url} ← خطای SQL: {snippet[:120]}"
+                        ),
+                        poc_payload="'",
+                        evidence=[
+                            EvidenceResult(
+                                ev_type="request",
+                                title="درخواست تست",
+                                request_data=describe_request(target, "'"),
+                                payload="'",
                             ),
-                            confidence=Confidence.FIRM,
-                            parameter=param,
-                            http_method="GET",
-                            evidence_summary=(
-                                f"GET {injected_url} → خطای SQL: {snippet[:120]}"
+                            EvidenceResult(
+                                ev_type="response",
+                                title="پاسخ سرور (بخشی از خطا)",
+                                response_data=snippet,
                             ),
-                            poc_payload="'",
-                            evidence=[
-                                EvidenceResult(
-                                    ev_type="request",
-                                    title="درخواست تست",
-                                    request_data=f"GET {injected_url}",
-                                    payload="'",
+                        ],
+                    )
+                )
+                continue
+
+            # ── ۳) تست Boolean-based ──
+            if budget < 2:
+                return findings
+
+            try:
+                truthy = await fetch_target(session, target, "1 AND 1=1")
+                falsy = await fetch_target(session, target, "1 AND 1=2")
+                budget -= 2
+            except Exception:
+                continue
+
+            if (
+                status_of(truthy) == 200
+                and status_of(falsy) == 200
+                and _boolean_differs(body_of(truthy), body_of(falsy))
+            ):
+                findings.append(
+                    make_finding(
+                        title=f"احتمال SQL Injection (Boolean-based) در پارامتر «{param}»",
+                        category="sqli",
+                        location=url,
+                        target=target_url,
+                        description=(
+                            "پاسخ سرور به دو شرط «1 AND 1=1» و «1 AND 1=2» متفاوت بود. "
+                            "این رفتار می‌تواند نشانه ارزیابی شدن شرط در کوئری باشد؛ "
+                            "برای قطعیت، پاسخ‌ها را دستی بررسی کنید."
+                        ),
+                        confidence=Confidence.TENTATIVE,
+                        parameter=param,
+                        http_method=target["method"],
+                        evidence_summary=(
+                            "تفاوت طول پاسخ بین شرط درست و غلط بیش از ۱۵٪ بود."
+                        ),
+                        poc_payload="1 AND 1=2",
+                        evidence=[
+                            EvidenceResult(
+                                ev_type="request",
+                                title="درخواست‌های تست",
+                                request_data=(
+                                    describe_request(target, "1 AND 1=1")
+                                    + "\n"
+                                    + describe_request(target, "1 AND 1=2")
                                 ),
-                                EvidenceResult(
-                                    ev_type="response",
-                                    title="پاسخ سرور (بخشی از خطا)",
-                                    response_data=snippet,
-                                ),
-                            ],
-                        )
-                    )
-                    continue
-
-                # ── ۳) تست Boolean-based ──
-                if budget < 2:
-                    return findings
-
-                try:
-                    truthy = await session.get(
-                        with_param(url, param, "1 AND 1=1")
-                    )
-                    falsy = await session.get(
-                        with_param(url, param, "1 AND 1=2")
-                    )
-                    budget -= 2
-                except Exception:
-                    continue
-
-                if (
-                    status_of(truthy) == 200
-                    and status_of(falsy) == 200
-                    and _boolean_differs(body_of(truthy), body_of(falsy))
-                ):
-                    findings.append(
-                        make_finding(
-                            title=f"احتمال SQL Injection (Boolean-based) در پارامتر «{param}»",
-                            category="sqli",
-                            location=url,
-                            target=target_url,
-                            description=(
-                                "پاسخ سرور به دو شرط «1 AND 1=1» و «1 AND 1=2» متفاوت بود. "
-                                "این رفتار می‌تواند نشانه ارزیابی شدن شرط در کوئری باشد؛ "
-                                "برای قطعیت، پاسخ‌ها را دستی بررسی کنید."
                             ),
-                            confidence=Confidence.TENTATIVE,
-                            parameter=param,
-                            http_method="GET",
-                            evidence_summary=(
-                                "تفاوت طول پاسخ بین شرط درست و غلط بیش از ۱۵٪ بود."
+                            EvidenceResult(
+                                ev_type="diff",
+                                title="تفاوت پاسخ‌ها",
+                                extra_data={
+                                    "truthy_length": len(body_of(truthy)),
+                                    "falsy_length": len(body_of(falsy)),
+                                },
+                                response_data=(
+                                    f"1 AND 1=1 → {len(body_of(truthy))} بایت\n"
+                                    f"1 AND 1=2 → {len(body_of(falsy))} بایت"
+                                ),
                             ),
-                            poc_payload="1 AND 1=2",
-                            evidence=[
-                                EvidenceResult(
-                                    ev_type="request",
-                                    title="درخواست‌های تست",
-                                    request_data=(
-                                        f"GET {with_param(url, param, '1 AND 1=1')}\n"
-                                        f"GET {with_param(url, param, '1 AND 1=2')}"
-                                    ),
-                                ),
-                                EvidenceResult(
-                                    ev_type="diff",
-                                    title="تفاوت پاسخ‌ها",
-                                    extra_data={
-                                        "truthy_length": len(body_of(truthy)),
-                                        "falsy_length": len(body_of(falsy)),
-                                    },
-                                    response_data=(
-                                        f"1 AND 1=1 → {len(body_of(truthy))} بایت\n"
-                                        f"1 AND 1=2 → {len(body_of(falsy))} بایت"
-                                    ),
-                                ),
-                            ],
-                        )
+                        ],
                     )
+                )
 
         return findings
 

@@ -27,7 +27,7 @@ const SCAN_STATUS_FA = {
 const state = {
   view: 'overview',
   triage: { items: [], counts: { total: 0, by_severity: {}, by_status: {} } },
-  filters: { severity: '', status: '', validation: '', scanId: '' },
+  filters: { severity: '', status: '', validation: '', scanId: '', query: '', sort: 'severity' },
   scans: [],
   sourceScans: [],
   targets: [],
@@ -38,6 +38,73 @@ const state = {
   busy: false,
   lastRefresh: null,
 };
+
+
+// ── i18n: فارسی / English (منو، عنوان‌ها، برچسب‌ها و دکمه‌ها؛ متن‌های تولیدشده توسط سرور فارسی می‌مانند) ──
+const LANG_KEY = 'shadowscanner-lang';
+const I18N = {
+  fa: {
+    'nav.overview': 'نمای کلی', 'nav.findings': 'یافته‌ها', 'nav.scans': 'اسکن‌های وب', 'nav.source': 'اسکن سورس‌کد',
+    'nav.targets': 'هدف‌ها', 'nav.assistant': 'دستیار', 'nav.docs': 'مستندات API ↗',
+    'app.sub': 'اسکن وب و سورس‌کد، کاملاً محلی و قاعده‌ای — بدون هیچ API یا مدل زبانی.',
+    'top.refresh': 'به‌روزرسانی', 'top.theme': '☀️ روشن', 'top.lang': 'EN',
+    'title.overview': 'نمای کلی', 'title.findings': 'یافته‌ها', 'title.scans': 'اسکن‌های وب',
+    'title.source': 'اسکن سورس‌کد', 'title.targets': 'هدف‌ها', 'title.assistant': 'دستیار',
+    'findings.search': 'جستجو در عنوان/محل/دسته…', 'findings.export': 'خروجی CSV',
+    'sort.severity': 'مرتب‌سازی: شدت', 'sort.newest': 'مرتب‌سازی: جدیدترین',
+    'sev.critical': 'بحرانی', 'sev.high': 'بالا', 'sev.medium': 'متوسط', 'sev.low': 'کم', 'sev.info': 'اطلاعاتی',
+    'st.open': 'باز', 'st.resolved': 'حل‌شده', 'st.dismissed': 'ردشده',
+    'scan.pending': 'در انتظار', 'scan.running': 'در حال اجرا', 'scan.completed': 'تمام‌شده', 'scan.failed': 'ناموفق', 'scan.cancelled': 'لغو‌شده',
+    'th.title': 'عنوان', 'th.severity': 'شدت', 'th.validation': 'اعتبارسنجی', 'th.status': 'وضعیت', 'th.location': 'محل',
+    'th.id': 'شناسه', 'th.target': 'هدف', 'th.profile': 'پروفایل', 'th.started': 'شروع',
+    'btn.findings': 'یافته‌ها', 'btn.cancel': 'لغو', 'btn.report': 'گزارش',
+    'toast.exported': 'خروجی CSV دانلود شد', 'toast.cancelled': 'اسکن لغو شد',
+  },
+  en: {
+    'nav.overview': 'Overview', 'nav.findings': 'Findings', 'nav.scans': 'Web scans', 'nav.source': 'Source scans',
+    'nav.targets': 'Targets', 'nav.assistant': 'Assistant', 'nav.docs': 'API docs ↗',
+    'app.sub': 'Web & source-code scanning — fully local and rule-based, no API or LLM.',
+    'top.refresh': 'Refresh', 'top.theme': '☀️ Light', 'top.lang': 'فا',
+    'title.overview': 'Overview', 'title.findings': 'Findings', 'title.scans': 'Web scans',
+    'title.source': 'Source scans', 'title.targets': 'Targets', 'title.assistant': 'Assistant',
+    'findings.search': 'Search title / location / category…', 'findings.export': 'Export CSV',
+    'sort.severity': 'Sort: severity', 'sort.newest': 'Sort: newest',
+    'sev.critical': 'Critical', 'sev.high': 'High', 'sev.medium': 'Medium', 'sev.low': 'Low', 'sev.info': 'Info',
+    'st.open': 'Open', 'st.resolved': 'Resolved', 'st.dismissed': 'Dismissed',
+    'scan.pending': 'Pending', 'scan.running': 'Running', 'scan.completed': 'Completed', 'scan.failed': 'Failed', 'scan.cancelled': 'Cancelled',
+    'th.title': 'Title', 'th.severity': 'Severity', 'th.validation': 'Validation', 'th.status': 'Status', 'th.location': 'Location',
+    'th.id': 'ID', 'th.target': 'Target', 'th.profile': 'Profile', 'th.started': 'Started',
+    'btn.findings': 'Findings', 'btn.cancel': 'Cancel', 'btn.report': 'Report',
+    'toast.exported': 'CSV export downloaded', 'toast.cancelled': 'Scan cancelled',
+  },
+};
+
+function currentLang() {
+  try { return localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'fa'; } catch (_) { return 'fa'; }
+}
+
+function t(key) {
+  const table = I18N[currentLang()] || I18N.fa;
+  return table[key] || I18N.fa[key] || key;
+}
+
+function applyLang(lang) {
+  try { localStorage.setItem(LANG_KEY, lang); } catch (_) { /* noop */ }
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === 'en' ? 'ltr' : 'rtl';
+  document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
+  const langButton = $('#lang-toggle');
+  if (langButton) langButton.textContent = t('top.lang');
+  const title = $('#page-title');
+  if (title) title.textContent = t('title.' + state.view);
+  if (state.view) render();
+}
+
+function sevLabel(key) { return t('sev.' + key) || key; }
+function statusLabel(key) { return t('st.' + key) || key; }
+function scanStatusLabel(key) { return t('scan.' + key) || key; }
+function sevMap() { return Object.fromEntries(SEVERITIES.map((key) => [key, sevLabel(key)])); }
+function statusMap() { return Object.fromEntries(Object.keys(STATUS_FA).map((key) => [key, statusLabel(key)])); }
 
 // ──────────────────────────────────────────────
 // HELPERS
@@ -63,17 +130,17 @@ function shortId(id) {
 
 function sevBadge(severity) {
   const key = String(severity || 'info').toLowerCase();
-  return `<span class="badge sev-${esc(key)}">${esc(SEV_FA[key] || key)}</span>`;
+  return `<span class="badge sev-${esc(key)}">${esc(sevLabel(key) || key)}</span>`;
 }
 
 function statusPill(status) {
   const map = { completed: 'pill-ok', failed: 'pill-danger', cancelled: 'pill-warn' };
-  return `<span class="badge ${map[status] || 'pill'}">${esc(SCAN_STATUS_FA[status] || status)}</span>`;
+  return `<span class="badge ${map[status] || 'pill'}">${esc(scanStatusLabel(status) || status)}</span>`;
 }
 
 function triagePill(status) {
   const map = { open: 'pill-danger', resolved: 'pill-ok', dismissed: 'pill' };
-  return `<span class="badge ${map[status] || 'pill'}">${esc(STATUS_FA[status] || status)}</span>`;
+  return `<span class="badge ${map[status] || 'pill'}">${esc(statusLabel(status) || status)}</span>`;
 }
 
 async function api(path, options = {}) {
@@ -209,7 +276,7 @@ function render() {
     item.classList.toggle('active', item.dataset.view === state.view);
   });
 
-  $('#page-title').textContent = TITLES[state.view] || 'داشبورد';
+  $('#page-title').textContent = t('title.' + state.view);
 
   const openCount = (state.triage.items || []).filter((item) => item.status === 'open').length;
   $('#nav-findings-count').textContent = openCount.toLocaleString('fa-IR');
@@ -319,13 +386,41 @@ function renderOverview() {
 // ──────────────────────────────────────────────
 function filteredFindings() {
   const filters = state.filters;
-  return (state.triage.items || []).filter((item) => {
+  const query = (filters.query || '').trim().toLowerCase();
+  const list = (state.triage.items || []).filter((item) => {
     if (filters.severity && item.severity !== filters.severity) return false;
     if (filters.status && item.status !== filters.status) return false;
     if (filters.validation && item.validation !== filters.validation) return false;
     if (filters.scanId && item.scan_id !== filters.scanId) return false;
+    if (query) {
+      const haystack = `${item.title || ''} ${item.location || ''} ${item.category || ''} ${item.cwe_id || ''}`.toLowerCase();
+      if (!haystack.includes(query)) return false;
+    }
     return true;
   });
+
+  if (filters.sort === 'newest') {
+    list.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+  } else {
+    list.sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity));
+  }
+  return list;
+}
+
+function exportFindingsCsv() {
+  const rows = filteredFindings();
+  const columns = ['severity', 'status', 'validation', 'category', 'cwe_id', 'title', 'location', 'created_at'];
+  const cell = (value) => `"${String(value == null ? '' : value).replace(/"/g, '""')}"`;
+  const lines = ['\ufeff' + columns.join(',')];
+  rows.forEach((item) => lines.push(columns.map((col) => cell(item[col])).join(',')));
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `shadowscanner-findings-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+  toast(`${t('toast.exported')} (${rows.length})`);
 }
 
 function renderFindings() {
@@ -343,18 +438,30 @@ function renderFindings() {
       <div class="row">
         <div class="shrink" style="flex:1 1 150px">
           <label for="filter-severity">شدت</label>
-          <select id="filter-severity" data-filter="severity">${options(SEV_FA, filters.severity, 'همه شدت‌ها')}</select>
+          <select id="filter-severity" data-filter="severity">${options(sevMap(), filters.severity, 'همه شدت‌ها')}</select>
         </div>
         <div class="shrink" style="flex:1 1 150px">
           <label for="filter-status">وضعیت</label>
-          <select id="filter-status" data-filter="status">${options(STATUS_FA, filters.status, 'همه وضعیت‌ها')}</select>
+          <select id="filter-status" data-filter="status">${options(statusMap(), filters.status, 'همه وضعیت‌ها')}</select>
         </div>
         <div class="shrink" style="flex:1 1 150px">
           <label for="filter-validation">اعتبارسنجی</label>
           <select id="filter-validation" data-filter="validation">${options(VALID_FA, filters.validation, 'همه')}</select>
         </div>
+        <div class="shrink" style="flex:2 1 240px">
+          <label for="findings-search">${t('th.title')}</label>
+          <input id="findings-search" class="input" type="search" value="${esc(filters.query || '')}" placeholder="${esc(t('findings.search'))}" autocomplete="off" />
+        </div>
         <div class="shrink">
-          <button type="button" class="btn btn-ghost" data-action="refresh">به‌روزرسانی</button>
+          <label for="filter-sort">${t('th.severity')}</label>
+          <select id="filter-sort" data-filter="sort">
+            <option value="severity" ${filters.sort === 'severity' ? 'selected' : ''}>${esc(t('sort.severity'))}</option>
+            <option value="newest" ${filters.sort === 'newest' ? 'selected' : ''}>${esc(t('sort.newest'))}</option>
+          </select>
+        </div>
+        <div class="shrink">
+          <button type="button" class="btn btn-ghost" data-action="export-findings">${esc(t('findings.export'))}</button>
+          <button type="button" class="btn btn-ghost" data-action="refresh">${esc(t('top.refresh'))}</button>
         </div>
       </div>
 
@@ -368,7 +475,7 @@ function renderFindings() {
         ${items.length ? `
         <table>
           <thead>
-            <tr><th>عنوان</th><th>شدت</th><th>اعتبارسنجی</th><th>وضعیت</th><th>محل</th><th></th></tr>
+            <tr><th>${t('th.title')}</th><th>${t('th.severity')}</th><th>${t('th.validation')}</th><th>${t('th.status')}</th><th>${t('th.location')}</th><th></th></tr>
           </thead>
           <tbody>
             ${items.map((item) => `
@@ -453,7 +560,7 @@ function renderWebScanList() {
   return `
     <div class="table-wrap">
       <table>
-        <thead><tr><th>شناسه</th><th>هدف</th><th>پروفایل</th><th>وضعیت</th><th>شروع</th><th></th></tr></thead>
+        <thead><tr><th>${t('th.id')}</th><th>${t('th.target')}</th><th>${t('th.profile')}</th><th>${t('th.status')}</th><th>${t('th.started')}</th><th></th></tr></thead>
         <tbody>
           ${state.scans.map((scan) => {
             const profile = (scan.config || {}).profile || 'safe';
@@ -467,6 +574,7 @@ function renderWebScanList() {
                 <td class="cell-sub">${esc(fmtDate(scan.started_at || scan.created_at))}</td>
                 <td>
                   <button type="button" class="btn btn-ghost btn-sm" data-action="show-scan-findings" data-id="${esc(scan.id)}">یافته‌ها</button>
+                  ${scan.status === 'completed' ? `<button type="button" class="btn btn-ghost btn-sm" data-action="export-scan" data-id="${esc(scan.id)}" data-format="html" title="گزارش HTML">گزارش</button><button type="button" class="btn btn-ghost btn-sm" data-action="export-scan" data-id="${esc(scan.id)}" data-format="sarif" title="SARIF / JSON">SARIF</button>` : ''}
                   ${active ? `<button type="button" class="btn btn-danger btn-sm" data-action="cancel-scan" data-id="${esc(scan.id)}">لغو</button>` : ''}
                 </td>
               </tr>`;
@@ -954,7 +1062,7 @@ async function handleAction(action, element) {
       state.modal.triage = await api(`/api/triage/${encodeURIComponent(state.modal.findingId)}`);
       renderModal();
       render();
-      toast(`وضعیت → ${STATUS_FA[status] || status}`);
+      toast(`وضعیت → ${statusLabel(status) || status}`);
       state.busy = false;
       return;
     }
@@ -991,6 +1099,33 @@ async function handleAction(action, element) {
       return;
     }
 
+    if (action === 'export-scan') {
+      const id = element.dataset.id;
+      const format = element.dataset.format || 'html';
+      state.busy = true;
+      const report = await api(`/api/reports/${encodeURIComponent(id)}?format=${encodeURIComponent(format)}`, { method: 'POST' });
+      state.busy = false;
+      window.open(report.download_url, '_blank');
+      toast('گزارش ساخته شد؛ دانلود شروع می‌شود');
+      return;
+    }
+
+    if (action === 'export-findings') {
+      exportFindingsCsv();
+      return;
+    }
+
+    if (action === 'toggle-lang') {
+      applyLang(currentLang() === 'fa' ? 'en' : 'fa');
+      return;
+    }
+
+    if (action === 'toggle-theme') {
+      const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+      applyTheme(next);
+      return;
+    }
+
     if (action === 'cancel-scan') {
       const id = element.dataset.id;
       state.busy = true;
@@ -998,7 +1133,7 @@ async function handleAction(action, element) {
       await loadScans();
       state.busy = false;
       render();
-      toast('اسکن لغو شد');
+      toast(t('toast.cancelled'));
       return;
     }
 
@@ -1193,5 +1328,95 @@ setInterval(async () => {
   }
 }, 5000);
 
+// ── تم روشن/روشن (با حفظ انتخاب کاربر) ─────────────────
+const THEME_KEY = 'shadowscanner-theme';
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  try { localStorage.setItem(THEME_KEY, theme); } catch (_) { /* localStorage در دسترس نیست */ }
+  const button = $('#theme-toggle');
+  if (button) button.textContent = theme === 'light' ? '🌙 تیره' : '☀️ روشن';
+}
+
+function initTheme() {
+  let saved = '';
+  try { saved = localStorage.getItem(THEME_KEY) || ''; } catch (_) { /* noop */ }
+  const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+  applyTheme(saved || (prefersLight ? 'light' : 'dark'));
+}
+
+// ── به‌روزرسانی زنده با WebSocket (fallback: polling) ─────
+function applyLive(snapshot) {
+  const scans = (snapshot && snapshot.scans) || [];
+  const byId = new Map(scans.map((s) => [String(s.id), s]));
+  let changed = false;
+
+  state.scans = state.scans.map((scan) => {
+    const live = byId.get(String(scan.id));
+    if (live && live.status !== scan.status) {
+      changed = true;
+      return { ...scan, status: live.status, completed_at: live.completed_at, error_message: live.error_message };
+    }
+    return scan;
+  });
+
+  state.livePhases = Object.fromEntries(scans.map((s) => [String(s.id), s.phases || []]));
+
+  if (changed && state.view === 'scans') {
+    const list = $('#web-scan-list');
+    if (list) list.innerHTML = renderWebScanList();
+    if (state.modal) return;
+    markRefresh();
+  }
+}
+
+function initLive() {
+  if (!window.WebSocket) return;
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const connect = () => {
+    let socket;
+    try { socket = new WebSocket(`${proto}://${location.host}/ws/scans`); } catch (_) { return; }
+    socket.onmessage = (event) => {
+      try { applyLive(JSON.parse(event.data)); } catch (_) { /* پیام نامعتبر نادیده گرفته می‌شود */ }
+    };
+    socket.onclose = () => { setTimeout(connect, 5000); };
+  };
+  connect();
+}
+
+// جستجوی اینباکس: فقط نمای یافته‌ها دوباره رندر می‌شود و فوکوس در input می‌ماند
+let searchTimer = null;
+document.addEventListener('input', (event) => {
+  const search = event.target.closest('#findings-search');
+  if (!search) return;
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    state.filters.query = search.value;
+    render();
+    const again = $('#findings-search');
+    if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
+  }, 180);
+});
+
+// میان‌برهای صفحه‌کلید: / جستجو، Esc بستن مودال، t تم، l زبان
+document.addEventListener('keydown', (event) => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((event.target && event.target.tagName) || '');
+  if (event.key === 'Escape' && state.modal) { closeModal(); return; }
+  if (typing || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key === '/') {
+    event.preventDefault();
+    if (state.view !== 'findings') { window.location.hash = '#/findings'; return; }
+    const search = $('#findings-search');
+    if (search) search.focus();
+  } else if (event.key === 't' || event.key === 'T') {
+    applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+  } else if (event.key === 'l' || event.key === 'L') {
+    applyLang(currentLang() === 'fa' ? 'en' : 'fa');
+  }
+});
+
 // شروع
+applyLang(currentLang());
+initTheme();
+initLive();
 setView(currentViewFromHash());

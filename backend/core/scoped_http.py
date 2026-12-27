@@ -1,10 +1,15 @@
+import asyncio
+import logging
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 import httpx
 
+from core.cancellation import ScanCancelled, evaluate_cancel_check
 from core.engagement import merge_marker_headers
 from core.scan_policy import ScanProfile, ScopeGuard
+
+logger = logging.getLogger("shadowscan.scoped_http")
 
 
 REDIRECT_STATUSES = {301, 302, 303, 307, 308}
@@ -26,6 +31,12 @@ class ScopedHTTPClient:
 
     Redirectها به‌صورت دستی دنبال می‌شوند؛ بنابراین httpx نمی‌تواند
     بدون بررسی ScopeGuard به مقصد دیگری درخواست ارسال کند.
+
+    nouveautés این patch:
+      • rate_limit (درخواست/ثانیه) و max_concurrency — سقف‌های واقعی روی ترافیک
+      • cancel_check — قبل از هر درخواست بررسی می‌شود که اسکن لغو نشده باشد
+      • requests_sent — شمارنده واقعی برای progress / items_checked
+      • set_auth(state) — تزریق کوکی/هدر نشست لاگین در هر درخواست
     """
 
     def __init__(
@@ -36,10 +47,24 @@ class ScopedHTTPClient:
         verify: bool = False,
         engagement_id: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
+        rate_limit: float | None = None,
+        max_concurrency: int | None = None,
     ) -> None:
         self.scope = scope
         self.profile = profile
         self.engagement_id = engagement_id
+        self.rate_limit = float(rate_limit) if rate_limit else None
+        self.max_concurrency = int(max_concurrency) if max_concurrency else None
+
+        self.requests_sent = 0
+        self.cancel_check = None
+        self.scan_config: dict = {}
+        self._auth_headers: dict[str, str] = {}
+        self._semaphore = (
+            asyncio.Semaphore(self.max_concurrency) if self.max_concurrency else None
+        )
+        self._lock = asyncio.Lock()
+        self._next_slot = 0.0
 
         client_kwargs: dict[str, Any] = {
             "timeout": timeout,
@@ -62,11 +87,42 @@ class ScopedHTTPClient:
     async def aclose(self) -> None:
         await self._client.aclose()
 
-    async def get(
-        self,
-        url: str,
-        **kwargs: Any,
-    ) -> httpx.Response:
+    # ── احراز هویت هدف ─────────────────────────
+    def set_auth(self, state: dict | None) -> None:
+        """کوکی/هدر نشست را برای همه درخواست‌های بعدی تنظیم می‌کند."""
+        from core.auth_flow import apply_auth
+
+        headers, cookies = apply_auth(state)
+        self._auth_headers = headers
+
+        if cookies:
+            self._client.cookies.update(cookies)
+
+    def get_cookies(self) -> dict:
+        try:
+            return {name: value for name, value in self._client.cookies.items()}
+        except Exception:
+            return {}
+
+    # ── سقف ترافیک ──────────────────────────────
+    async def _throttle(self) -> None:
+        """token-bucket ساده: فاصله حداقل 1/rate_limit بین درخواست‌ها."""
+        if not self.rate_limit:
+            return
+
+        async with self._lock:
+            loop = asyncio.get_running_loop()
+            now = loop.time()
+            wait = max(0.0, self._next_slot - now)
+            self._next_slot = max(now, self._next_slot) + 1.0 / self.rate_limit
+
+        if wait > 0:
+            await asyncio.sleep(wait)
+
+    def _guard(self) -> asyncio.Semaphore | None:
+        return self._semaphore
+
+    async def get(self, url: str, **kwargs: Any) -> httpx.Response:
         return await self.request("GET", url, **kwargs)
 
     async def request(
@@ -75,6 +131,9 @@ class ScopedHTTPClient:
         url: str,
         **kwargs: Any,
     ) -> httpx.Response:
+        if await evaluate_cancel_check(self.cancel_check):
+            raise ScanCancelled("scan cancelled before request")
+
         current_url = self.scope.validate_url(str(url))
         current_method = method.upper()
 
@@ -84,16 +143,22 @@ class ScopedHTTPClient:
         request_kwargs.pop("follow_redirects", None)
 
         headers = dict(request_kwargs.pop("headers", {}) or {})
+        # هدرهای نشست لاگین؛ هدر صریح تحلیل‌گر اولویت دارد
+        headers = {**self._auth_headers, **headers}
         redirects_followed = 0
 
         while True:
-            response = await self._client.request(
-                current_method,
-                current_url,
-                headers=merge_marker_headers(headers, self.engagement_id),
-                follow_redirects=False,
-                **request_kwargs,
-            )
+            async with (self._semaphore if self._semaphore else _NoLock()):
+                await self._throttle()
+
+                response = await self._client.request(
+                    current_method,
+                    current_url,
+                    headers=merge_marker_headers(headers, self.engagement_id),
+                    follow_redirects=False,
+                    **request_kwargs,
+                )
+                self.requests_sent += 1
 
             if response.status_code not in REDIRECT_STATUSES:
                 return response
@@ -166,3 +231,13 @@ class ScopedHTTPClient:
             (parsed.hostname or "").lower(),
             port,
         )
+
+
+class _NoLock:
+    """context manager خنثی برای وقتی که max_concurrency تنظیم نشده است."""
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb) -> None:
+        return None
