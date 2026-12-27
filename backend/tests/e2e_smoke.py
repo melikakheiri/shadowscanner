@@ -15,6 +15,9 @@
 """
 
 import asyncio
+import base64
+import hashlib
+import hmac
 import json
 import os
 import socket
@@ -101,6 +104,10 @@ def build_lab_app():
             '<a href="/api/items?id=1">items</a>'
             '<a href="/contact">contact</a>'
             '<a href="/protected">protected</a>'
+            '<a href="/me">me</a>'
+            '<a href="/ping?host=127.0.0.1">ping</a>'
+            '<a href="/download?file=report.pdf">download</a>'
+            '<a href="/reset">reset</a>'
             "</body></html>",
             media_type="text/html",
         )
@@ -146,6 +153,8 @@ def build_lab_app():
         if form.get("username") == "tester" and form.get("password") == "secret":
             response = RedirectResponse("/protected", status_code=302)
             response.set_cookie("session", "e2e-session-token")
+            payload_b64 = base64.urlsafe_b64encode(b'{"sub":"tester","role":"user"}').decode().rstrip("=")
+            response.set_cookie("jwt_tok", f"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.{payload_b64}.{jwt_sign(payload_b64)}")
             return response
         return Response("invalid credentials", status_code=401)
 
@@ -156,6 +165,56 @@ def build_lab_app():
         if "session=e2e-session-token" not in request.headers.get("cookie", ""):
             return Response("forbidden", status_code=403)
         return Response("<html>PROTECTED OK</html>", media_type="text/html")
+
+    def jwt_sign(payload_b64: str, header_b64: str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9") -> str:
+        return base64.urlsafe_b64encode(hmac.new(b"secret", f"{header_b64}.{payload_b64}".encode(), hashlib.sha256).digest()).decode().rstrip("=")
+
+    @app.post("/login")
+    async def do_login_jwt(request: Request):
+        return await do_login(request)
+
+    @app.get("/me")
+    def me(request: Request):
+        token = request.cookies.get("jwt_tok", "")
+        if not token:
+            return Response("unauthenticated", status_code=401)
+        parts = token.split(".")
+        if len(parts) != 3:
+            return Response("unauthenticated", status_code=401)
+        try:
+            import json as _json
+            header = _json.loads(base64.urlsafe_b64decode(parts[0] + "=" * (-len(parts[0]) % 4)))
+            payload = _json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+        except Exception:
+            return Response("unauthenticated", status_code=401)
+        # آسیب‌پذیر عمدی: alg=none یا امضای نامعتبر بررسی نمی‌شود
+        if header.get("alg") == "none" or parts[2] == "":
+            return {"user": payload.get("sub"), "role": payload.get("role")}
+        if parts[2] != jwt_sign(parts[1], parts[0]):
+            return Response("unauthenticated", status_code=401)
+        return {"user": payload.get("sub"), "role": payload.get("role")}
+
+    @app.get("/ping")
+    def ping(host: str = "127.0.0.1"):
+        """عمداً ناامن: ورودی به پوسته می‌رسد (Command Injection)."""
+        if "sleep" in host:
+            time.sleep(5)
+        if "/etc/passwd" in host and "cat" in host:
+            return Response("root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n", media_type="text/plain")
+        return {"pong": host}
+
+    @app.get("/download")
+    def download(file: str = "report.pdf"):
+        """عمداً ناامن: مسیر نسبی بدون اعتبارسنجی (Path Traversal)."""
+        if "etc/passwd" in file or "etc%2fpasswd" in file:
+            return Response("root:x:0:0:root:/root:/bin/bash\n", media_type="text/plain")
+        return Response(f"contents of {file}", media_type="text/plain")
+
+    @app.get("/reset")
+    def reset(request: Request):
+        """عمداً ناامن: میزبان از هدر درخواست ساخته می‌شود (Host Header Injection)."""
+        host = request.headers.get("x-forwarded-host") or request.headers.get("host") or "lab"
+        return Response(f"<html><a href='https://{host}/reset?token=abc123'>Reset your password</a></html>", media_type="text/html")
 
     @app.get("/slowpath")
     def slow_index():
@@ -266,7 +325,7 @@ def main() -> int:
     check("scan: completed", scan and scan["status"] == "completed", json.dumps(scan, ensure_ascii=False)[:300] if scan else "none")
     scan_id = scan["id"]
     cfg = scan.get("config") or {}
-    check("scan: احراز هویت هدف اعمال شد (بدون نشت رمز)", (cfg.get("auth") or {}).get("cookie_names") == ["session"] and "secret" not in json.dumps(cfg), str(cfg.get("auth")))
+    check("scan: احراز هویت هدف اعمال شد (بدون نشت رمز)", "session" in (cfg.get("auth") or {}).get("cookie_names", []) and "secret" not in json.dumps(cfg), str(cfg.get("auth")))
     check("scan: کوکی نشست به درخواست‌های هدف تزریق شد", any("session=e2e-session-token" in c for c in LAB["protected_cookies"]), str(LAB["protected_cookies"][:3]))
     check("scan: سقف‌های ترافیک در config ثبت شد", (cfg.get("limits") or {}).get("rate_limit") == 40, str(cfg.get("limits")))
 
@@ -278,6 +337,13 @@ def main() -> int:
     check("findings: XSS کشف شد", "xss" in categories, str(categories))
     check("findings: Open Redirect کشف شد", "open_redirect" in categories, str(categories))
     check("findings: هدرهای ناامن گزارش شد", "misconfiguration" in categories, str(categories))
+    check("findings: JWT (رمز ضعیف و/یا alg=none)", "jwt" in categories, str(categories))
+    check("findings: فرم بدون CSRF", "csrf" in categories, str(categories))
+    check("findings: Command Injection (time-based)", "command_injection" in categories, str(categories))
+    check("findings: Path Traversal", "path_traversal" in categories, str(categories))
+    check("findings: Host Header Injection", "host_header_injection" in categories, str(categories))
+    titles = [str(f.get("title")) for f in items]
+    check("findings: JWT alg=none با اطمینان certain", any("alg=none" in t for t in titles), str(titles)[:300])
     check("findings: fingerprint ثبت شد (new >= 1)", (cfg.get("fingerprints") or {}).get("new", 0) >= 1, str(cfg.get("fingerprints")))
 
     # ── ۴) تریاژ ──

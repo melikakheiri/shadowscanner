@@ -10,7 +10,7 @@
 
 | حوزه | چه چیزی |
 |---|---|
-| اسکن وب | ۹ آنالایزر پسیو (هدرها، TLS، CORS، کوکی، افشای فایل، متدها، کشف محتوا، کرال، Recon) + ۳ تست فعال (SQLi، XSS، Open Redirect) فقط با پروفایل `lab-active` |
+| اسکن وب | ۱۰ آنالایزر پسیو (هدرها، TLS، CORS، کوکی، افشای فایل، متدها، کشف محتوا، کرال، Recon، JWT/CSRF) + ۷ تست فعال فقط با پروفایل `lab-active`: SQLi، XSS، Open Redirect، **Command Injection**، **Path Traversal**، **Host Header Injection**، JWT alg=none |
 | اسکن سورس‌کد | ۳۵ قاعده برای Python/JS/TS/PHP/Java/Go + الگوهای سکرت، با redact و dedupe |
 | Safeguard | شروع اسکن بدون `authorized_by` و `confirmed=true` رد می‌شود؛ هدر `X-ShadowScan-Engagement` روی هر درخواست؛ audit trail مجوزها |
 | محدوده | ScopeGuard (میزبان/پورت/پیشوند مسیر)، بررسی مجدد هر ریدایرکت، rate-limit و سقف همزمانی |
@@ -97,6 +97,7 @@ python tests/test_dashboard.py       # ۳۶
 python tests/test_assistant.py       # ۹۹
 python tests/test_completion.py      # تست‌های تکمیل فیچرها
 python tests/test_completion2.py     # AST، رمزگذاری، git diff، i18n
+python tests/test_analyzers.py       # JWT، CSRF، Command Injection، Path Traversal، Host Header
 python tests/e2e_smoke.py            # سرتسرّی با PostgreSQL واقعی (نیازمند pgserver یا DATABASE_URL)
 # یا همه با هم:
 python -m unittest discover -s tests -p "test_*.py"
