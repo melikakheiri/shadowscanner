@@ -95,6 +95,9 @@ def client_cookies(client) -> dict:
         return {}
 
     try:
+        inner = getattr(jar, "jar", None)
+        if inner is not None:  # httpx.Cookies: پیمایش jar از items() امن‌تر است (CookieConflict ندارد)
+            return {cookie.name: cookie.value for cookie in inner}
         return {name: value for name, value in jar.items()}
     except Exception:
         return {}

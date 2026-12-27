@@ -96,11 +96,23 @@ class ScopedHTTPClient:
         self._auth_headers = headers
 
         if cookies:
-            self._client.cookies.update(cookies)
+            self.set_cookies(cookies)
+
+    def set_cookies(self, cookies: dict) -> None:
+        """کوکی‌ها را با دامنه‌ی هدف تنظیم می‌کند و نمونه‌های هم‌نام قبلی را حذف می‌کند
+        (تا httpx.Cookies با CookieConflict مواجه نشود)."""
+        names = {str(name).lower() for name in cookies}
+        jar = self._client.cookies.jar
+        for existing in list(jar):
+            if existing.name.lower() in names:
+                jar.clear(existing.domain, existing.path, existing.name)
+        for name, value in cookies.items():
+            self._client.cookies.set(str(name), str(value), domain=self.scope.host)
 
     def get_cookies(self) -> dict:
+        """نام→مقدار کوکی‌های نشست (بدون خطا برای کوکی‌های هم‌نام در دامنه‌های مختلف)."""
         try:
-            return {name: value for name, value in self._client.cookies.items()}
+            return {cookie.name: cookie.value for cookie in self._client.cookies.jar}
         except Exception:
             return {}
 
