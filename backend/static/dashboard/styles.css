@@ -224,3 +224,6 @@ code { font-size: 12px; color: #a5d6ff; }
 .input { width: 100%; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line);
   background: var(--panel-2); color: var(--text); font: inherit; outline: none; }
 .input:focus { border-color: var(--accent); }
+
+.sidebar-key { display: flex; flex-direction: column; gap: 4px; }
+.sidebar-key .hint { font-size: 11px; }

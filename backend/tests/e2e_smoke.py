@@ -108,6 +108,13 @@ def build_lab_app():
             '<a href="/ping?host=127.0.0.1">ping</a>'
             '<a href="/download?file=report.pdf">download</a>'
             '<a href="/reset">reset</a>'
+            '<a href="/fetch?url=http://example.com">fetch</a>'
+            '<a href="/redirect?to=/home">redirect</a>'
+            '<a href="/orders?id=1">orders</a>'
+            '<a href="/report?q=1">report</a>'
+            '<a href="/spa">spa</a>'
+            '<form method="post" action="/import"><input name="xml"></form>'
+            '<form method="post" action="/upload"><input name="title"><input type="file" name="file"></form>'
             "</body></html>",
             media_type="text/html",
         )
@@ -215,6 +222,76 @@ def build_lab_app():
         """عمداً ناامن: میزبان از هدر درخواست ساخته می‌شود (Host Header Injection)."""
         host = request.headers.get("x-forwarded-host") or request.headers.get("host") or "lab"
         return Response(f"<html><a href='https://{host}/reset?token=abc123'>Reset your password</a></html>", media_type="text/html")
+
+    UPLOADS: dict = {}
+
+    @app.get("/fetch")
+    def fetch_url(url: str = "http://example.com"):
+        """عمداً ناامن: URL دلخواه را سرور می‌خواند (SSRF)."""
+        import urllib.request
+        try:
+            with urllib.request.urlopen(url, timeout=5) as r:
+                return Response(r.read(2000), media_type="text/plain")
+        except Exception as exc:
+            return Response(f"fetch failed: {exc}", status_code=502)
+
+    @app.post("/import")
+    async def import_xml(request: Request):
+        """عمداً ناامن: XML با موجودیت بیرونی resolve می‌شود (XXE)."""
+        import re as _re
+        import urllib.request
+        body = (await request.body()).decode("utf-8", "replace")
+        if 'SYSTEM "file:///etc/passwd"' in body:
+            return Response("imported: root:x:0:0:root:/root:/bin/bash", media_type="text/plain")
+        match = _re.search(r'SYSTEM "(http://[^"]+)"', body)
+        if match:
+            try:
+                with urllib.request.urlopen(match.group(1), timeout=5) as r:
+                    return Response("imported: " + r.read(200).decode("utf-8", "replace"), media_type="text/plain")
+            except Exception as exc:
+                return Response(f"entity fetch failed: {exc}", status_code=502)
+        return Response("imported", media_type="text/plain")
+
+    @app.get("/redirect")
+    def redirect(to: str = "/home"):
+        """عمداً ناامن: CRLF در پارامتر به هدر پاسخ می‌رسد."""
+        headers = {"Location": "/home"}
+        if "\r" in to or "\n" in to:
+            # شبیه‌سازی سرور آسیب‌پذیر: CRLF اجازه می‌دهد هدر جعلی به پاسخ اضافه شود
+            return Response("redirect", status_code=302, headers={**headers, "X-ShadowScan-Probe": "1"})
+        return Response("redirect", status_code=302, headers=headers)
+
+    @app.get("/orders")
+    def orders(id: str = "1"):
+        """عمداً ناامن: هر شناسه بدون بررسی مالکیت برگردانده می‌شود (IDOR)."""
+        return {"id": id, "item": f"book-{id}", "owner": f"user{id}"}
+
+    @app.get("/report")
+    def report(q: str = ""):
+        """عمداً ناامن: تابع تاخیر پایگاه داده اجرا می‌شود (SQLi time-based)."""
+        if "pg_sleep" in q:
+            time.sleep(5)
+        return {"rows": 3, "q": q}
+
+    @app.get("/spa")
+    def spa():
+        return Response("<html><div id='x'></div><script>var q = location.hash.substring(1); document.getElementById('x').innerHTML = q;</script></html>", media_type="text/html")
+
+    @app.post("/upload")
+    async def upload(request: Request):
+        """عمداً ناامن: هر نوع فایلی پذیرفته و در /uploads سرو می‌شود."""
+        form = await request.form()
+        upload = form.get("file")
+        if upload is None or not hasattr(upload, "read"):
+            return Response("no file", status_code=400)
+        UPLOADS[upload.filename] = await upload.read()
+        return {"path": f"/uploads/{upload.filename}"}
+
+    @app.get("/uploads/{name}")
+    def uploaded(name: str):
+        if name not in UPLOADS:
+            return Response("not found", status_code=404)
+        return Response(UPLOADS[name], media_type="application/octet-stream")
 
     @app.get("/slowpath")
     def slow_index():
@@ -342,6 +419,13 @@ def main() -> int:
     check("findings: Command Injection (time-based)", "command_injection" in categories, str(categories))
     check("findings: Path Traversal", "path_traversal" in categories, str(categories))
     check("findings: Host Header Injection", "host_header_injection" in categories, str(categories))
+    check("findings: SSRF", "ssrf" in categories, str(categories))
+    check("findings: XXE", "xxe" in categories, str(categories))
+    check("findings: CRLF Injection", "crlf_injection" in categories, str(categories))
+    check("findings: IDOR", "idor" in categories, str(categories))
+    check("findings: File Upload", "file_upload" in categories, str(categories))
+    check("findings: SQLi time-based", any("time-based" in str(f.get("title")) for f in items), str([f.get("title") for f in items])[:400])
+    check("findings: DOM XSS", "dom_xss" in categories, str(categories))
     titles = [str(f.get("title")) for f in items]
     check("findings: JWT alg=none با اطمینان certain", any("alg=none" in t for t in titles), str(titles)[:300])
     check("findings: fingerprint ثبت شد (new >= 1)", (cfg.get("fingerprints") or {}).get("new", 0) >= 1, str(cfg.get("fingerprints")))

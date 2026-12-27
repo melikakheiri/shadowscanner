@@ -10,13 +10,13 @@
 
 | حوزه | چه چیزی |
 |---|---|
-| اسکن وب | ۱۰ آنالایزر پسیو (هدرها، TLS، CORS، کوکی، افشای فایل، متدها، کشف محتوا، کرال، Recon، JWT/CSRF) + ۷ تست فعال فقط با پروفایل `lab-active`: SQLi، XSS، Open Redirect، **Command Injection**، **Path Traversal**، **Host Header Injection**، JWT alg=none |
+| اسکن وب | ۱۲ آنالایزر پسیو (هدرها، TLS، CORS، کوکی، افشای فایل، متدها، کشف محتوا، کرال، Recon، JWT/CSRF، DOM XSS) + ۱۲ تست فعال فقط با پروفایل `lab-active`: SQLi (خطا/Boolean/time-based)، XSS، Open Redirect، Command Injection، Path Traversal، Host Header Injection، JWT alg=none، **SSRF** (listener محلی)، **XXE**، **CRLF Injection**، **IDOR**، **File Upload** |
 | اسکن سورس‌کد | ۳۵ قاعده برای Python/JS/TS/PHP/Java/Go + الگوهای سکرت، با redact و dedupe |
 | Safeguard | شروع اسکن بدون `authorized_by` و `confirmed=true` رد می‌شود؛ هدر `X-ShadowScan-Engagement` روی هر درخواست؛ audit trail مجوزها |
 | محدوده | ScopeGuard (میزبان/پورت/پیشوند مسیر)، بررسی مجدد هر ریدایرکت، rate-limit و سقف همزمانی |
 | یافته‌ها | روبریك شدت + CVSS + PoC متنی، اینباکس تریاژ، اثر انگشت (جدید/تکراری/برطرف‌شده)، گزارش HTML/JSON/CSV/SARIF |
 | احراز هویت هدف | cookie / header / basic / form-login با تست لاگین |
-| داشبورد | ۶ نما، فارسی/English، تم تیره/روشن، جستجو و مرتب‌سازی اینباکس، خروجی CSV، میان‌برهای صفحه‌کلید، به‌روزرسانی زنده (WebSocket)، دستیار قاعده‌ای (۱۴ intent) + Ollama اختیاری |
+| داشبورد | ۶ نما، فارسی/English، تم تیره/روشن، ورود با API key، جستجو و مرتب‌سازی اینباکس، خروجی CSV، میان‌برهای صفحه‌کلید، به‌روزرسانی زنده (WebSocket)، دستیار قاعده‌ای (۱۴ intent) + Ollama اختیاری |
 | اسکن سورس (پیشرفته) | تحلیل AST پایتون برای جریان داده‌ی چندخطی (SQLi/Command Injection) و حالت diff نسبت به شاخه‌ی git (`config.git_base`) |
 | CLI | `shadowscanner scan start …`، `report`، `diff`، `ask` |
 
@@ -98,6 +98,7 @@ python tests/test_assistant.py       # ۹۹
 python tests/test_completion.py      # تست‌های تکمیل فیچرها
 python tests/test_completion2.py     # AST، رمزگذاری، git diff، i18n
 python tests/test_analyzers.py       # JWT، CSRF، Command Injection، Path Traversal، Host Header
+python tests/test_analyzers2.py      # SSRF، XXE، CRLF، IDOR، File Upload، SQLi time-based، DOM XSS
 python tests/e2e_smoke.py            # سرتسرّی با PostgreSQL واقعی (نیازمند pgserver یا DATABASE_URL)
 # یا همه با هم:
 python -m unittest discover -s tests -p "test_*.py"
