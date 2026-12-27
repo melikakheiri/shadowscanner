@@ -207,14 +207,92 @@ function apiKey() {
   try { return localStorage.getItem(API_KEY_STORAGE) || ''; } catch (_) { return ''; }
 }
 
-// وقتی صفحه از استاتیک‌سرور جدا (مثلاً پورت 3000) سرو می‌شود، API روی origin صفحه نیست؛
-// پس درخواست‌ها را صریح به بک‌اند (پورت 8000) بفرست. اگر صفحه از خودِ بک‌اند سرو شود، API_BASE خالی می‌ماند.
-const API_BASE = (location.port && location.port !== '8000') ? 'http://127.0.0.1:8000' : '';
-document.querySelectorAll('a[href="/docs"]').forEach((a) => { a.href = API_BASE + '/docs'; });
+// ── اتصال هوشمند به بک‌اند پایتون (حتی وقتی صفحه روی پورت ۳۰۰۰ و با Live Server باز شده باشد) ──
+const API_BASE_STORAGE = 'shadowscanner-api-base';
+let apiBaseCache = null;
+let apiBasePromise = null;
+
+function getManualApiBase() {
+  if (typeof window.SHADOWSCAN_API_BASE === 'string' && window.SHADOWSCAN_API_BASE.trim()) {
+    return window.SHADOWSCAN_API_BASE.trim().replace(/\/+$/, '');
+  }
+  try {
+    const saved = (localStorage.getItem(API_BASE_STORAGE) || '').trim();
+    if (saved) return saved.replace(/\/+$/, '');
+  } catch (_) { /* noop */ }
+  return null;
+}
+
+function syncDocsLink() {
+  try {
+    const link = document.getElementById('docs-link') || document.querySelector('a.nav-link[href$="/docs"]');
+    if (link) link.href = (apiBaseCache || '') + '/docs';
+  } catch (_) { /* noop */ }
+}
+
+async function probeFastApi(base, timeoutMs = 1400) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch((base || '') + '/api/health', {
+      signal: controller.signal,
+      cache: 'no-store',
+    });
+    if (!resp.ok) return false;
+    const data = await resp.json(); // اگر Live Server پاسخ HTML "File not found" بدهد، اینجا خطا می‌شود و رد می‌شود
+    return !!(data && typeof data === 'object' && data.status === 'ok');
+  } catch (_) {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function resolveApiBase() {
+  if (apiBaseCache !== null) return apiBaseCache;
+  if (apiBasePromise) return apiBasePromise;
+
+  apiBasePromise = (async () => {
+    const manual = getManualApiBase();
+    if (manual !== null) {
+      apiBaseCache = manual;
+      return manual;
+    }
+
+    const candidates = [];
+    if (location.protocol === 'http:' || location.protocol === 'https:') {
+      candidates.push(location.origin); // اگر پشت همین پورت (مثلاً ۳۰۰۰) خود FastAPI باشد
+    }
+    ['http://127.0.0.1:3000', 'http://127.0.0.1:8010', 'http://127.0.0.1:8000'].forEach((u) => {
+      if (!candidates.includes(u)) candidates.push(u);
+    });
+
+    for (const cand of candidates) {
+      if (await probeFastApi(cand)) {
+        const isSameOrigin = (location.protocol === 'http:' || location.protocol === 'https:') && cand === location.origin;
+        apiBaseCache = isSameOrigin ? '' : cand;
+        syncDocsLink();
+        return apiBaseCache;
+      }
+    }
+
+    // هنوز هیچ بک‌اندی بالا نیامده؛ کش نمی‌کنیم تا با کلیک بعدی دوباره جستجو شود.
+    const fallback = (location.protocol === 'http:' || location.protocol === 'https:') ? location.origin : 'http://127.0.0.1:3000';
+    return fallback;
+  })();
+
+  try {
+    return await apiBasePromise;
+  } finally {
+    apiBasePromise = null;
+  }
+}
 
 async function api(path, options = {}) {
   const key = apiKey();
-  const response = await fetch(API_BASE + path, {
+  const base = await resolveApiBase();
+  const targetUrl = /^https?:\/\//i.test(path) ? path : base + (path.startsWith('/') ? path : '/' + path);
+  const response = await fetch(targetUrl, {
     headers: { 'Content-Type': 'application/json', ...(key ? { 'X-API-Key': key } : {}) },
     ...options,
   });
@@ -1360,7 +1438,8 @@ async function handleAction(action, element) {
       state.busy = true;
       const report = await api(`/api/reports/${encodeURIComponent(id)}?format=${encodeURIComponent(format)}`, { method: 'POST' });
       state.busy = false;
-      window.open(API_BASE + report.download_url, '_blank');
+      const dl = (report && report.download_url) || '';
+      window.open(/^https?:\/\//i.test(dl) ? dl : (apiBaseCache || '') + dl, '_blank');
       toast('گزارش ساخته شد؛ دانلود شروع می‌شود');
       return;
     }
@@ -1649,11 +1728,14 @@ function applyLive(snapshot) {
 
 function initLive() {
   if (!window.WebSocket) return;
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const connect = () => {
+  const connect = async () => {
     const key = apiKey();
+    let base = '';
+    try { base = await resolveApiBase(); } catch (_) { base = ''; }
+    const httpOrigin = base || (location.protocol.startsWith('http') ? location.origin : 'http://127.0.0.1:3000');
+    const wsOrigin = httpOrigin.replace(/^http/i, 'ws');
     let socket;
-    try { socket = new WebSocket(`${proto}://${location.port === '8000' ? location.host : '127.0.0.1:8000'}/ws/scans${key ? `?api_key=${encodeURIComponent(key)}` : ''}`); } catch (_) { return; }
+    try { socket = new WebSocket(`${wsOrigin}/ws/scans${key ? `?api_key=${encodeURIComponent(key)}` : ''}`); } catch (_) { setTimeout(connect, 8000); return; }
     socket.onmessage = (event) => {
       try { applyLive(JSON.parse(event.data)); } catch (_) { /* noop */ }
     };
@@ -1698,4 +1780,6 @@ try { const keyInput = $('#api-key-input'); if (keyInput) keyInput.value = apiKe
 applyLang(currentLang());
 initTheme();
 initLive();
+syncDocsLink();
+resolveApiBase().then(syncDocsLink).catch(() => {});
 setView(currentViewFromHash());

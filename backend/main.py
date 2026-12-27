@@ -43,10 +43,11 @@ app = FastAPI(
 # احراز هویت API (اگر API_KEY تنظیم شده باشد) — قبل از CORS
 app.add_middleware(ApiKeyMiddleware, api_key=settings.api_key)
 
-# CORS: فقط origen‌های مجاز (قبلاً «*» با credentials بود)
+# CORS: origen‌های مجاز + اجازه به هر پورت محلی (localhost / 127.0.0.1 مثل پورت 3000) برای توسعه محلی
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
+    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -96,10 +97,18 @@ app.include_router(ws_router, tags=["Live"])
 DASHBOARD_DIR = Path(__file__).parent / "static" / "dashboard"
 
 if DASHBOARD_DIR.is_dir():
+    # مسیر استاندارد داشبورد
     app.mount(
         "/dashboard",
         StaticFiles(directory=str(DASHBOARD_DIR), html=True),
         name="dashboard",
+    )
+    # مسیر جایگزین برای کسانی که آدرس مسیر فایل (/backend/static/dashboard/) را عادت کرده‌اند
+    # تا وقتی FastAPI روی پورت ۳۰۰۰ اجراست این آدرس هم بدون Live Server کار کند.
+    app.mount(
+        "/backend/static/dashboard",
+        StaticFiles(directory=str(DASHBOARD_DIR), html=True),
+        name="dashboard-alt",
     )
 
     @app.get("/", include_in_schema=False)
