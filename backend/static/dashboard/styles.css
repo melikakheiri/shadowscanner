@@ -202,3 +202,25 @@ code { font-size: 12px; color: #a5d6ff; }
 .chat-input-row { display: flex; gap: 8px; margin-top: 14px; align-items: flex-end; }
 .chat-input-row textarea { min-height: 46px; max-height: 140px; }
 .chat-note { font-size: 11.5px; color: var(--muted); margin: 8px 0 0; }
+
+
+/* ── تم روشن (دکمه‌ی «☀️ روشن» در نوار بالا؛ انتخاب کاربر ذخیره می‌شود) ── */
+[data-theme="light"] {
+  --bg: #f4f1ea;
+  --panel: #fffdf8;
+  --panel-2: #ebe5d6;
+  --line: #ddd5c3;
+  --text: #1d2129;
+  --muted: #5f6673;
+  --accent: #0f5e5a;
+  --accent-2: #35577f;
+}
+
+[data-theme="light"] .sidebar { background: #fffdf8; }
+[data-theme="light"] .topbar { background: rgba(244, 241, 234, 0.92); }
+
+
+/* جستجوی اینباکس */
+.input { width: 100%; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--panel-2); color: var(--text); font: inherit; outline: none; }
+.input:focus { border-color: var(--accent); }
