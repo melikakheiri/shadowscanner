@@ -143,6 +143,44 @@ def test_sqli_schema() -> None:
     check("schema: هیچ داده‌ی سطر در شواهد نیست", f and not re.search(r"password|@gmail|@example", f[0].evidence[0].raw_data, re.I))
 
 
+def test_dump_redaction() -> None:
+    def handler(method, url, kw):
+        q = unquote(url)
+        if "GROUP_CONCAT(column_name)" in q:
+            return FakeResponse(200, "XPATH syntax error: '~id,username,password,email~'")
+        if "CONCAT_WS" in q:
+            import re as _r
+            m = _r.search(r"LIMIT\+?(\d+),1", q)
+            ROWS = ["1|alice|5f4dcc3b5aa765d61d8327deb882cf99|alice@example.com", "2|bob|e99a18c428cb38d5f260853678922e03|bob@example.com"]
+            i = int(m.group(1)) if m else 0
+            return FakeResponse(200, f"XPATH syntax error: '~{ROWS[i]}~'") if i < len(ROWS) else FakeResponse(200, "ok")
+        if "information_schema" in q:
+            return FakeResponse(200, "XPATH syntax error: '~users~'")
+        if "COUNT(*)" in q:
+            return FakeResponse(200, "XPATH syntax error: '~2~'")
+        return FakeResponse(200, "ok")
+
+    class CfgSession(FakeSession):
+        def __init__(self, h):
+            super().__init__(h)
+            self.scan_config = {"sqli_dump": {"rows": 5}}
+
+    f = run(SqlSchemaProofAnalyzer().analyze(TARGET, ctx(discovered_params={"http://target.test/search?q=1": ["q"]}), CfgSession(handler)))
+    dump = [x for x in f if "خواندن واقعی" in x.title]
+    check("dump: دو سطر واقعی خوانده شد", len(dump) == 1 and "rows=2" in dump[0].evidence_summary, str([x.title for x in f]))
+    raw = dump[0].evidence[0].raw_data if dump else ""
+    check("dump: ستون password قرمز، id/username/email خوانده شد", "[REDACTED]" in raw and "alice" in raw and "5f4dcc3b5aa765d61d8327deb882cf99" not in raw, raw)
+    check("dump: یافته به‌عنوان داده‌ی حساس علامت خورده", bool(dump) and dump[0].evidence[0].extra_data.get("sensitive_data") is True)
+
+    class NoDumpSession(FakeSession):
+        def __init__(self, h):
+            super().__init__(h)
+            self.scan_config = {}
+
+    f2 = run(SqlSchemaProofAnalyzer().analyze(TARGET, ctx(discovered_params={"http://target.test/search?q=1": ["q"]}), NoDumpSession(handler)))
+    check("dump: بدون فعال‌سازی sqli_dump هیچ سطری خوانده نمی‌شود", not any("خواندن واقعی" in x.title for x in f2), str([x.title for x in f2]))
+
+
 def test_slowloris() -> None:
     import socket
 
@@ -163,7 +201,7 @@ def test_slowloris() -> None:
 
 def run_all() -> int:
     RESULTS.clear()
-    for fn in (test_upload_rce, test_cmd_blind, test_sqli_schema, test_slowloris):
+    for fn in (test_upload_rce, test_cmd_blind, test_sqli_schema, test_dump_redaction, test_slowloris):
         try:
             fn()
         except Exception:

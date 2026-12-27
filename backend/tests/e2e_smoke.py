@@ -152,7 +152,16 @@ def build_lab_app():
         body = f"<p>Results for: {q}</p><ul>" + "".join(f"<li>item {i}</li>" for i in range(results)) + "</ul>"
         if "'" in q:
             body += "<div>You have an error in your SQL syntax; check the manual</div>"
-        if "information_schema.tables" in q:
+        if "GROUP_CONCAT(column_name)" in q:
+            body += "<div>XPATH syntax error: '~id,username,password,email~'</div>"
+        elif "CONCAT_WS" in q:
+            import re as _r
+            m2 = _r.search(r"LIMIT\+?(\d+),1", q)
+            ROWS = ["1|alice|5f4dcc3b5aa765d61d8327deb882cf99|alice@example.com", "2|bob|e99a18c428cb38d5f260853678922e03|bob@example.com"]
+            i2 = int(m2.group(1)) if m2 else 0
+            if i2 < len(ROWS):
+                body += f"<div>XPATH syntax error: '~{ROWS[i2]}~'</div>"
+        elif "information_schema.tables" in q:
             import re as _re
             m = _re.search(r"LIMIT (\d+),1", q)
             TABLES = ["users", "orders", "sessions", "products", "payments"]
@@ -587,7 +596,7 @@ def main() -> int:
     # ── ۳) اسکن کامل با لاگین ──
     status, scan = api(base, "POST", "/api/scans/start", {
         "target_id": target_id, "authorized_by": "e2e", "confirmed": True, "scan_type": "full",
-        "auth_config_id": auth_id, "config": {"profile": "lab-active", "rate_limit": 40},
+        "auth_config_id": auth_id, "config": {"profile": "lab-active", "rate_limit": 40, "sqli_dump": {"rows": 5}},
     })
     check("scan: شروع شد", status == 200 and scan["status"] == "pending", str(scan))
     scan = wait_scan(base, scan["id"])
@@ -632,6 +641,8 @@ def main() -> int:
     check("findings: اثبات RCE با فایل آپلودی", any(f.get("category") == "file_upload" and "اثبات RCE" in str(f.get("title")) for f in items), str(titles)[:600])
     check("findings: اثبات Command Injection با callback", any("callback" in t and "Command" in t for t in titles), str(titles)[:600])
     check("findings: نام جدول‌های دیتابیس", any("نام جدول" in t for t in titles), str(titles)[:600])
+    dump_items = [f for f in items if "خواندن واقعی سطر" in str(f.get("title"))]
+    check("findings: dump واقعی جدول با قرمزکردن ستون رمز", bool(dump_items) and "[REDACTED]" in json.dumps(dump_items[0], ensure_ascii=False) and "5f4dcc3b5aa765d61d8327deb882cf99" not in json.dumps(dump_items[0], ensure_ascii=False), str(dump_items)[:300])
     check("findings: slowloris indicator", any("اتصال" in t and ("ناقص" in t) for t in titles), str(titles)[:600])
     check("findings: race با ۱۰ درخواست", any(f.get("category") == "race_condition" and "10" in str(f.get("description", "")) for f in items), str([(f.get("category"), str(f.get("description"))[:60]) for f in items if f.get("category") == "race_condition"]))
     titles = [str(f.get("title")) for f in items]
