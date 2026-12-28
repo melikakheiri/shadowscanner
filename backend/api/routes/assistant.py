@@ -49,6 +49,7 @@ class AssistantAsk(BaseModel):
 
 
 class AssistantReply(BaseModel):
+    engine: str = "rule-based"
     intent: str
     text: str
     items: list[dict[str, Any]] = []
@@ -152,7 +153,8 @@ async def assistant_suggestions() -> dict[str, Any]:
     """پرسش‌های پیشنهادی برای شروع گفتگو."""
     return {
         "suggestions": suggested_questions(),
-        "engine": "rule-based (no LLM/API)",
+        "engine": "rule-based",
+        "ollama_configured": bool(get_settings().ollama_url),
         "can_change_state": False,
     }
 

@@ -197,6 +197,9 @@ def main() -> None:
     os.chdir(BACKEND)
 
     env_file_values = read_root_env()
+    for key in ("OLLAMA_URL", "OLLAMA_MODEL", "OLLAMA_TIMEOUT"):
+        if key in env_file_values:
+            os.environ.setdefault(key, env_file_values[key])
     db_url = choose_database_url(env_file_values)
     os.environ["DATABASE_URL"] = db_url
     if not os.environ.get("APP_ENV") and env_file_values.get("APP_ENV"):

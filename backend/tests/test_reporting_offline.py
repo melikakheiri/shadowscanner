@@ -17,6 +17,13 @@ from models.triage import FindingTriage
 
 
 class OutputTests(unittest.TestCase):
+    def test_assistant_engine(self):
+        from api.routes.assistant import AssistantReply
+        reply = AssistantReply(intent="unknown", text="test")
+        self.assertEqual(reply.engine, "rule-based")
+        payload = dict(intent="unknown", text="test", engine="ollama (local) + rule-based")
+        self.assertEqual(AssistantReply.model_validate(payload).model_dump()["engine"], payload["engine"])
+
     def test_redaction(self):
         marker = "sensitive_value_3827"
         raw = "Set-Cookie: id=" + marker
@@ -93,8 +100,11 @@ class ReportingAPI(unittest.IsolatedAsyncioTestCase):
                 page = (await client.get("/?page=2")).raise_for_status().json()
                 self.assertEqual(len(page["items"]), 50)
                 self.assertEqual(page["counts"], stats["counts"])
+                # Emulate request teardown before the CSV iterator is consumed.
+                await session.close()
                 for query, n in [("", 3000), ("?validation=validated", 75), ("?severity=critical", 10)]:
                     response = (await client.get("/export.csv" + query)).raise_for_status()
+                    self.assertFalse(session.in_transaction(), "CSV reused the closed request session")
                     rows = list(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig"))))
                     self.assertEqual(len(rows), n)
                     self.assertEqual(len({r["finding_id"] for r in rows}), n)

@@ -53,7 +53,7 @@ const I18N = {
   fa: {
     'nav.overview': 'داشبورد', 'nav.findings': 'یافته‌ها', 'nav.scans': 'تاریخچه اسکن', 'nav.source': 'اسکن سورس',
     'nav.targets': 'هدف‌ها', 'nav.assistant': 'دستیار', 'nav.docs': 'گزارش / API ↗',
-    'app.sub': 'اسکن وب و سورس‌کد، کاملاً محلی و قاعده‌ای — بدون هیچ API یا مدل زبانی.',
+    'app.sub': 'اسکن قاعده‌ای وب و سورس‌کد با دستیار محلی و پشتیبانی از Ollama.',
     'top.refresh': 'به‌روزرسانی', 'top.theme': '☀️', 'top.lang': 'EN',
     'title.overview': 'نمای کلی امنیت', 'title.findings': 'یافته‌های امنیتی', 'title.scans': 'اسکن‌های وب',
     'title.source': 'اسکن سورس‌کد', 'title.targets': 'هدف‌های مجاز', 'title.assistant': 'دستیار هوشمند محلی',
@@ -998,6 +998,7 @@ function renderAssistant() {
 
     return `
       <div class="chat-msg ${message.role === 'user' ? 'user' : 'bot'}">${esc(message.text)}
+          ${message.engine ? `<div class="cell-sub mono" dir="ltr">${esc(message.engine)}</div>` : ''}
         ${items ? `<div class="chat-items">${items}</div>` : ''}
         ${links ? `<div class="chat-suggest">${links}</div>` : ''}
       </div>`;
@@ -1052,6 +1053,7 @@ async function askAssistant(text) {
     state.chat.messages.push({
       role: 'bot',
       text: reply.text || '',
+      engine: reply.engine,
       items: reply.items || [],
       links: reply.links || [],
     });

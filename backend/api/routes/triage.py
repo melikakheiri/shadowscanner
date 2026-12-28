@@ -386,13 +386,13 @@ async def export_triage_csv(
         sort_by, sort_order,
     )
 
-    async def _generate():
+    async def _rows(stream_session):
         yield "\ufeff"
         buf = io.StringIO()
         writer = csv.writer(buf, quoting=csv.QUOTE_ALL)
         writer.writerow(CSV_COLUMNS)
         yield buf.getvalue()
-        result = await session.stream(
+        result = await stream_session.stream(
             stmt.execution_options(yield_per=CSV_BATCH_SIZE)
         )
         buf = io.StringIO()
@@ -408,6 +408,16 @@ async def export_triage_csv(
                 writer = csv.writer(buf, quoting=csv.QUOTE_ALL)
         if buf.getvalue():
             yield buf.getvalue()
+
+    async def _generate():
+        # FastAPI 0.111 closes dependency sessions before sending the stream.
+        # Keep the new session alive for the lifetime of the response iterator.
+        from contextlib import nullcontext
+
+        scope = AsyncSession(bind=session.bind) if isinstance(session, AsyncSession) else nullcontext(session)
+        async with scope as stream_session:
+            async for chunk in _rows(stream_session):
+                yield chunk
 
     return StreamingResponse(
         _generate(),

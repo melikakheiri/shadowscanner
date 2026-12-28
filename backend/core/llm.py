@@ -90,6 +90,8 @@ async def ask_ollama(
 
         data = response.json()
         text = (data.get("message") or {}).get("content") or ""
+        if not text.strip():
+            return {"ok": False, "error": "Empty Ollama reply"}
         return {"ok": True, "text": redact_secrets(text).strip(), "model": data.get("model", model)}
 
     except Exception as exc:
