@@ -8,6 +8,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.local_fallback_db import add_scheme_if_missing
+from core.report_storage import (
+    collect_target_report_paths,
+    enqueue_cleanup_jobs,
+    reports_root,
+)
 from models.database import get_session
 from models.schemas import Target
 
@@ -30,7 +35,7 @@ def normalize_base_url(raw: str | None) -> str:
     if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
         raise HTTPException(
             status_code=400,
-            detail="Base URL must be a valid HTTP/HTTPS URL (مثلاً http://127.0.0.1:18080 یا https://example.com)",
+            detail="Target Base URL must be a valid HTTP/HTTPS URL (مثلاً http://127.0.0.1:18080 یا https://example.com)",
         )
 
     return value
@@ -93,17 +98,12 @@ class TargetResponse(BaseModel):
 # ── Endpoints ────────────────────────────────
 @router.get("/", response_model=list[TargetResponse])
 async def list_targets(session: AsyncSession = Depends(get_session)):
-    result = await session.execute(
-        select(Target).order_by(Target.created_at.desc())
-    )
+    result = await session.execute(select(Target).order_by(Target.created_at.desc()))
     return result.scalars().all()
 
 
 @router.post("/", response_model=TargetResponse)
-async def create_target(
-    data: TargetCreate,
-    session: AsyncSession = Depends(get_session),
-):
+async def create_target(data: TargetCreate, session: AsyncSession = Depends(get_session)):
     base_url = normalize_base_url(data.base_url)
     target = Target(
         name=(data.name or "").strip() or (urlsplit(base_url).hostname or "target"),
@@ -118,10 +118,7 @@ async def create_target(
 
 
 @router.get("/{target_id}", response_model=TargetResponse)
-async def get_target(
-    target_id: uuid.UUID,
-    session: AsyncSession = Depends(get_session),
-):
+async def get_target(target_id: uuid.UUID, session: AsyncSession = Depends(get_session)):
     target = await session.get(Target, target_id)
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
@@ -129,11 +126,7 @@ async def get_target(
 
 
 @router.put("/{target_id}", response_model=TargetResponse)
-async def update_target(
-    target_id: uuid.UUID,
-    data: TargetUpdate,
-    session: AsyncSession = Depends(get_session),
-):
+async def update_target(target_id: uuid.UUID, data: TargetUpdate, session: AsyncSession = Depends(get_session)):
     target = await session.get(Target, target_id)
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
@@ -153,14 +146,19 @@ async def update_target(
 
 
 @router.delete("/{target_id}")
-async def delete_target(
-    target_id: uuid.UUID,
-    session: AsyncSession = Depends(get_session),
-):
+async def delete_target(target_id: uuid.UUID, session: AsyncSession = Depends(get_session)):
+    """Collect report paths and enqueue cleanup jobs in ONE transaction before cascade delete.
+
+    Physical files are never deleted inside this request; only committed jobs are
+    eligible for processing by the persistent cleanup worker.
+    """
     target = await session.get(Target, target_id)
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
 
+    root = reports_root()
+    paths = await collect_target_report_paths(session, root, target_id)
+    jobs_queued = await enqueue_cleanup_jobs(session, root, paths)
     await session.delete(target)
     await session.commit()
-    return {"message": "Target deleted"}
+    return {"message": "Target deleted", "cleanup_jobs_queued": jobs_queued}

@@ -1,9 +1,11 @@
+import os
+import re
 from functools import lru_cache
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from cryptography.fernet import Fernet
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,10 +20,21 @@ class Settings(BaseSettings):
     # در production الزامات امنیتی (API_KEY، SECRET_KEY، رمز DB، CORS) در startup اجبار می‌شوند.
     app_env: str = "development"
 
-    # Database
+    # Database (host-local default; used when no DOCKER_POSTGRES_HOST is present)
     database_url: str = (
         "postgresql+asyncpg://shadowscan:shadowscan123@localhost:5432/shadowscan"
     )
+    # Docker Compose internal DB inputs — declared as fields so pydantic-settings loads
+    # them from environment/.env before the model validator runs.
+    postgres_user: str = ""
+    postgres_password: str = ""
+    postgres_db: str = ""
+    docker_postgres_host: str = ""
+    docker_postgres_port: int = 5432
+    docker_postgres_user: str = ""
+    docker_postgres_password: str = ""
+    docker_postgres_db: str = ""
+    docker_database_url: str = ""
 
     # Scanner — این مقادیر واقعاً استفاده می‌شوند (core/limits.py)
     max_workers: int = 5
@@ -69,6 +82,77 @@ class Settings(BaseSettings):
         if text not in aliases:
             raise ValueError("APP_ENV must be one of: development, testing, production")
         return aliases[text]
+
+    @staticmethod
+    def build_docker_database_url(
+        *,
+        host: str,
+        port: int | str,
+        user: str,
+        password: str,
+        db: str,
+    ) -> str:
+        """Build the internal Docker PostgreSQL URL with percent-encoded credentials.
+
+        Discrete POSTGRES_* values are passed verbatim (no manual escaping by the
+        operator); percent-encoding here keeps '@', ':', '/', '?', '#', '%', '+'
+        and other special characters intact for asyncpg and Alembic.
+        """
+        host_name = str(host or "postgres").strip()
+        port_text = str(port or 5432).strip()
+        if host_name.lower() in {"localhost", "127.0.0.1", "::1"}:
+            raise ValueError("DOCKER_POSTGRES_HOST must be the Docker service name, not a host-local address")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", host_name):
+            raise ValueError("DOCKER_POSTGRES_HOST must be a valid Docker hostname")
+        if not port_text.isdigit() or not (1 <= int(port_text) <= 65535):
+            raise ValueError("DOCKER_POSTGRES_PORT must be a valid TCP port")
+        return (
+            "postgresql+asyncpg://"
+            f"{quote(str(user), safe='')}:{quote(str(password), safe='')}"
+            f"@{host_name}:{int(port_text)}/{quote(str(db), safe='')}"
+        )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _resolve_docker_database_url(cls, values):
+        """Inside Docker Compose, derive DATABASE_URL from internal variables only.
+
+        `.env` created by `make setup` holds the host-local DATABASE_URL
+        (localhost:5434). Compose overrides it with an empty DATABASE_URL and sets
+        DOCKER_POSTGRES_HOST=postgres; this validator builds the container URL from
+        discrete POSTGRES_* / DOCKER_POSTGRES_* variables so a host-local URL can
+        never leak into the backend container. Outside Docker this is a no-op.
+        """
+        if not isinstance(values, dict):
+            return values
+
+        def _get_ci(name: str):
+            target = name.lower()
+            for key, val in values.items():
+                if isinstance(key, str) and key.lower() == target and val is not None:
+                    return val
+            return None
+
+        docker_host = _get_ci("DOCKER_POSTGRES_HOST")
+        if not str(docker_host or "").strip():
+            return values
+
+        explicit_docker_url = str(_get_ci("DOCKER_DATABASE_URL") or "").strip()
+        if explicit_docker_url:
+            host = urlsplit(explicit_docker_url).hostname
+            if host and host.lower() in {"localhost", "127.0.0.1", "::1"}:
+                raise ValueError("DOCKER_DATABASE_URL must not point to a host-local address inside Docker")
+            values["database_url"] = explicit_docker_url
+            return values
+
+        values["database_url"] = cls.build_docker_database_url(
+            host=docker_host,
+            port=_get_ci("DOCKER_POSTGRES_PORT") or 5432,
+            user=_get_ci("POSTGRES_USER") or _get_ci("DOCKER_POSTGRES_USER") or "shadowscan",
+            password=_get_ci("POSTGRES_PASSWORD") or _get_ci("DOCKER_POSTGRES_PASSWORD") or "",
+            db=_get_ci("POSTGRES_DB") or _get_ci("DOCKER_POSTGRES_DB") or "shadowscan",
+        )
+        return values
 
     @staticmethod
     def is_placeholder_secret(value: str) -> bool:

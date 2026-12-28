@@ -3,9 +3,9 @@ services:
     image: docker.arvancloud.ir/library/postgres:16-alpine
     container_name: shadowscan_db
     environment:
-      POSTGRES_USER: shadowscan
+      POSTGRES_USER: ${POSTGRES_USER:-shadowscan}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shadowscan123}
-      POSTGRES_DB: shadowscan
+      POSTGRES_DB: ${POSTGRES_DB:-shadowscan}
     ports:
       - "5434:5432"
     volumes:
@@ -23,12 +23,21 @@ services:
     container_name: shadowscan_api
     ports:
       - "8000:8000"
-    # .env اختیاری است؛ مقادیر پیش‌فرض زیر در نبود آن استفاده می‌شوند
+    # .env اختیاری است؛ تنظیمات غیر-DB (APP_ENV, API_KEY, SECRET_KEY, ...) از آن خوانده می‌شوند
     env_file:
       - path: .env
         required: false
+    # DATABASE_URL محلی (.env → localhost:5434) نباید وارد کانتینر شود.
+    # مقدار خالی در environment بر env_file ارجح است؛ backend/config.py با استفاده از
+    # DOCKER_POSTGRES_* و POSTGRES_* آدرس داخلی postgres:5432 را (با encode کردن رمز) می‌سازد.
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://shadowscan:${POSTGRES_PASSWORD:-shadowscan123}@postgres:5432/shadowscan}
+      DATABASE_URL: ""
+      POSTGRES_USER: ${POSTGRES_USER:-shadowscan}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shadowscan123}
+      POSTGRES_DB: ${POSTGRES_DB:-shadowscan}
+      DOCKER_POSTGRES_HOST: postgres
+      DOCKER_POSTGRES_PORT: "5432"
+      DOCKER_DATABASE_URL: ${DOCKER_DATABASE_URL:-}
       API_KEY: ${API_KEY:-}
     depends_on:
       postgres:

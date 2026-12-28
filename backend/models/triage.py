@@ -13,7 +13,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -28,6 +28,7 @@ TRIAGE_VALIDATIONS: tuple[str, ...] = ("validated", "rejected", "uncertain")
 DEFAULT_STATUS = "open"
 DEFAULT_VALIDATION = "uncertain"
 MAX_NOTE_LENGTH = 10000
+INITIAL_VERSION = 1
 
 
 def utcnow() -> datetime:
@@ -55,4 +56,9 @@ class FindingTriage(Base):
 
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    # Optimistic concurrency control: initial stored version = 1; non-persisted default = 0.
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=INITIAL_VERSION, server_default="1"
     )
