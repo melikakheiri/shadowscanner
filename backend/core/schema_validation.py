@@ -297,40 +297,40 @@ REVISION_SCHEMAS: dict[str, dict[str, TableSpec]] = {
             _fk(("finding_id",), "findings", ("id",), "CASCADE"),
         )),
     },
-    "0002": {
-        **REVISION_SCHEMAS["0001"],
-        "finding_triage": TableSpec(_cols(
-            ("finding_id", "uuid", False, None),
-            ("status", "varchar(20)", False, None),
-            ("validation", "varchar(20)", False, None),
-            ("note", "text", False, None),
-            ("updated_at", "timestamptz", False, None),
-            ("version", "integer", False, "1"),
-        ), primary_key=("finding_id",), foreign_keys=(
-            _fk(("finding_id",), "findings", ("id",), "CASCADE"),
-        )),
-    },
-    "0003": {
-        **REVISION_SCHEMAS["0002"],
-        "report_cleanup_jobs": TableSpec(_cols(
-            ("id", "uuid", False, None),
-            ("report_id", "uuid", True, None),
-            ("relative_path", "varchar(2048)", False, None),
-            ("status", "varchar(20)", False, "pending"),
-            ("attempts", "integer", False, "0"),
-            ("max_attempts", "integer", False, "5"),
-            ("next_retry_at", "timestamptz", False, "now()"),
-            ("created_at", "timestamptz", False, "now()"),
-            ("updated_at", "timestamptz", False, "now()"),
-            ("completed_at", "timestamptz", True, None),
-            ("last_error", "text", True, None),
-            ("locked_at", "timestamptz", True, None),
-            ("locked_by", "varchar(100)", True, None),
-        ), primary_key=("id",), indexes=(
-            {"columns": ("status", "next_retry_at"), "unique": False},
-            {"columns": ("relative_path",), "unique": False},
-        )),
-    },
+}
+REVISION_SCHEMAS["0002"] = {
+    **REVISION_SCHEMAS["0001"],
+    "finding_triage": TableSpec(_cols(
+        ("finding_id", "uuid", False, None),
+        ("status", "varchar(20)", False, None),
+        ("validation", "varchar(20)", False, None),
+        ("note", "text", False, None),
+        ("updated_at", "timestamptz", False, None),
+        ("version", "integer", False, "1"),
+    ), primary_key=("finding_id",), foreign_keys=(
+        _fk(("finding_id",), "findings", ("id",), "CASCADE"),
+    )),
+}
+REVISION_SCHEMAS["0003"] = {
+    **REVISION_SCHEMAS["0002"],
+    "report_cleanup_jobs": TableSpec(_cols(
+        ("id", "uuid", False, None),
+        ("report_id", "uuid", True, None),
+        ("relative_path", "varchar(2048)", False, None),
+        ("status", "varchar(20)", False, "pending"),
+        ("attempts", "integer", False, "0"),
+        ("max_attempts", "integer", False, "5"),
+        ("next_retry_at", "timestamptz", False, "now()"),
+        ("created_at", "timestamptz", False, "now()"),
+        ("updated_at", "timestamptz", False, "now()"),
+        ("completed_at", "timestamptz", True, None),
+        ("last_error", "text", True, None),
+        ("locked_at", "timestamptz", True, None),
+        ("locked_by", "varchar(100)", True, None),
+    ), primary_key=("id",), indexes=(
+        {"columns": ("status", "next_retry_at"), "unique": False},
+        {"columns": ("relative_path",), "unique": False},
+    )),
 }
 
 

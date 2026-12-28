@@ -228,6 +228,41 @@ def cmd_auth(args, api, key) -> int:
     return 0
 
 
+def cmd_reports(args, api, key) -> int:
+    """Read-only inspection of the configured local report store."""
+    import asyncio
+    from sqlalchemy import select, func
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from config import get_settings
+    from core.report_storage import inspect_reports, reports_root
+    from models.schemas import Report, ReportCleanupJob
+
+    async def read_only():
+        engine = create_async_engine(get_settings().database_url)
+        try:
+            async with engine.connect() as conn:
+                status = ReportCleanupJob.status
+                jobs = dict((await conn.execute(select(status, func.count()).group_by(status))).all())
+                if args.operation == "cleanup-status":
+                    return {"jobs": jobs, "dry_run": True}
+                paths = (await conn.execute(select(Report.file_path))).scalars().all()
+                return inspect_reports(reports_root(), paths, jobs)
+        finally:
+            await engine.dispose()
+
+    try:
+        result = asyncio.run(read_only())
+    except Exception as error:
+        print(f"Report inspection unavailable ({type(error).__name__})", file=sys.stderr)
+        return 1
+    if args.json:
+        _print(result)
+    else:
+        for name, value in result.items():
+            print(name, value)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="shadowscanner", description="ShadowScanner CLI")
     parser.add_argument("--api", default=DEFAULT_API, help="API base URL")
@@ -262,6 +297,11 @@ def build_parser() -> argparse.ArgumentParser:
     findings.add_argument("--severity")
     findings.add_argument("--status")
     findings.set_defaults(func=cmd_findings)
+
+    reports = sub.add_parser("reports", help="read-only local report checks")
+    reports.add_argument("operation", choices=["inspect-orphans", "cleanup-status"])
+    reports.add_argument("--json", action="store_true")
+    reports.set_defaults(func=cmd_reports)
 
     report = sub.add_parser("report", help="generate a report")
     report.add_argument("scan_id")

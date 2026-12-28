@@ -101,13 +101,20 @@ class ReportLifecycleTests(unittest.IsolatedAsyncioTestCase):
         rel = service.build_report_relative_path(sid, rid, "html")
         self._write_report(rel, "secret")
         link = self.root / "link.html"
-        os.symlink(self.root / rel, link)
-        with self.assertRaises(storage.ReportCleanupPermanentError):
+        try:
+            os.symlink(self.root / rel, link)
+        except OSError as error:
+            if getattr(error, "winerror", None) != 1314:
+                raise
+            self.skipTest("Windows lacks symlink privilege")
+        with self.assertRaises(storage.ReportPathError):
             storage.safe_unlink_report(self.root, "reports/link.html")
+        self.assertTrue((self.root / rel).exists())
+
+    def test_outside_root(self):
         for bad in ("../.env", "/etc/passwd", "", str(self.root)):
             with self.assertRaises(storage.ReportPathError):
                 storage.canonical_report_path(self.root, bad)
-        self.assertTrue((self.root / rel).exists())
 
     def test_reports_root_and_unexpected_file_protection(self):
         self._write_report("notes.txt", "not a report")

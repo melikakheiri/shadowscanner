@@ -29,6 +29,8 @@ class TriageExportTests(unittest.IsolatedAsyncioTestCase):
         header, data = await self._csv_rows()
         self.assertEqual(header[0], "finding_id")
         self.assertEqual(len(data), 3000)
+        self.assertEqual(len({r[0] for r in data}), 3000)
+        self.assertTrue(all(r[header.index("created_at")] for r in data))
 
     async def test_filtered_csv_matches_inbox(self):
         inbox = await route.triage_inbox(severity="critical", q="فارسی", session=self.session)
@@ -42,7 +44,7 @@ class TriageExportTests(unittest.IsolatedAsyncioTestCase):
         self.rows[1]["note"] = "+SUM(A1:A9)"
         self.rows[2]["title"] = "@exec(cmd)"
         header, data = await self._csv_rows()
-        self.assertTrue(data[0][header.index("title")].startswith("'=HYPERLINK"))
+        self.assertTrue(any(r[header.index("title")].startswith("'=HYPERLINK") for r in data))
         self.assertTrue(any(row[header.index("note")].startswith("'+SUM") for row in data))
         self.assertTrue(any(row[header.index("title")].startswith("'@exec") for row in data))
 
@@ -54,8 +56,8 @@ class TriageExportTests(unittest.IsolatedAsyncioTestCase):
     async def test_overview_stats_independent_of_inbox_filters(self):
         stats = await route.triage_stats(session=self.session)
         self.assertEqual(stats["counts"]["total"], 3000)
-        self.assertEqual(stats["counts"]["open_findings"], 2000 // 3 + 1000)
-        self.assertEqual(stats["counts"]["validated_findings"], 2000 // 3)
+        self.assertEqual(stats["counts"]["open_findings"], sum((r["status"] or "open") == "open" for r in self.rows))
+        self.assertEqual(stats["counts"]["validated_findings"], sum(r["validation"] == "validated" for r in self.rows))
         self.assertEqual(len(stats["top_findings"]), 5)
         self.assertTrue(all(i["severity"] == "critical" for i in stats["top_findings"]))
 

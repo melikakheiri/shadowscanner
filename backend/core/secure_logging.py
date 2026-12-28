@@ -120,3 +120,23 @@ def redact_secrets(text, extra_secrets=()) -> str:
 def safe_error_text(exc: BaseException) -> str:
     """Exception type plus sanitized message (preserves diagnostics, hides secrets)."""
     return f"{type(exc).__name__}: {redact_secrets(str(exc))}"
+
+
+_EVIDENCE_HEADER = re.compile(
+    r"(?im)^([ \t]*(?:cookie|set-cookie|authorization|proxy-authorization|x-api-key)\s*:)\s*[^\r\n]*"
+)
+
+
+def redact_record(value):
+    """Sanitize a copy of persisted/report data, never live configuration."""
+    if isinstance(value, dict):
+        return {
+            k: REDACTED if str(k).lower() in (*_SENSITIVE_KEYS, "cookie", "set-cookie")
+            else redact_record(v)
+            for k, v in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [redact_record(v) for v in value]
+    if isinstance(value, str):
+        return redact_secrets(_EVIDENCE_HEADER.sub(r"\1 [REDACTED]", value))
+    return value

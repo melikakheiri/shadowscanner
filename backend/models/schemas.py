@@ -7,12 +7,14 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    Index,
     String,
     Text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
+from core.secure_logging import redact_record
 from .database import Base
 
 
@@ -142,6 +144,10 @@ class PhaseRecord(Base):
 # FINDINGS (یافته‌های امنیتی)
 # ──────────────────────────────────────────────
 class Finding(Base):
+    @validates("title", "description", "location", "impact", "remediation", "evidence_summary", "parameter")
+    def _sanitize(self, key, value):
+        return redact_record(value)
+
     __tablename__ = "findings"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -180,6 +186,10 @@ class Finding(Base):
 # EVIDENCE (شواهد فنی)
 # ──────────────────────────────────────────────
 class Evidence(Base):
+    @validates("title", "request_data", "response_data", "payload", "raw_data", "extra_data")
+    def _sanitize(self, key, value):
+        return redact_record(value)
+
     __tablename__ = "evidence"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -249,3 +259,25 @@ class AnalyzerLog(Base):
     )
 
     scan: Mapped["Scan"] = relationship(back_populates="analyzer_logs")
+
+
+class ReportCleanupJob(Base):
+    __tablename__ = "report_cleanup_jobs"
+    __table_args__ = (
+        Index("ix_report_cleanup_jobs_status_next_retry", "status", "next_retry_at"),
+        Index("ix_report_cleanup_jobs_relative_path", "relative_path"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    report_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    relative_path: Mapped[str] = mapped_column(String(2048))
+    status: Mapped[str] = mapped_column(String(20), server_default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    max_attempts: Mapped[int] = mapped_column(Integer, server_default="5")
+    next_retry_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    locked_by: Mapped[str | None] = mapped_column(String(100))

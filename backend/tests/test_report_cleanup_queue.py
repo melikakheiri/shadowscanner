@@ -5,12 +5,13 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
+import unittest.mock
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
-from stage6_harness import BACKEND_DIR
+from stage6_harness import BACKEND_DIR, FakeResult
 from stage8_harness_extra import FakeLifecycleSession, get_stage8_module
 
 storage = get_stage8_module("core/report_storage.py", "ss8_report_storage_q")
@@ -48,8 +49,8 @@ class ReportCleanupQueueTests(unittest.IsolatedAsyncioTestCase):
         self._write(rel)
         job = _job(rel, owner="w1")
         sess = FakeLifecycleSession()
-        self.assertEqual(await worker.process_job(sess, self.root, job, owner="w1"), "completed")
-        self.assertEqual(await worker.process_job(sess, self.root, job, owner="w1"), "completed")
+        self.assertEqual(await worker.process_job(sess, self.root, vars(job), owner="w1"), "completed")
+        self.assertEqual(await worker.process_job(sess, self.root, vars(job), owner="w1"), "completed")
 
     async def test_shared_reference_marks_skipped(self):
         sid, rid = uuid.uuid4(), uuid.uuid4()
@@ -57,7 +58,7 @@ class ReportCleanupQueueTests(unittest.IsolatedAsyncioTestCase):
         path = self._write(rel, "shared")
         sess = FakeLifecycleSession({rid: SimpleNamespace(id=rid, file_path=rel, scan_id=sid, target_id=uuid.uuid4())})
         job = _job(rel, owner="w1")
-        self.assertEqual(await worker.process_job(sess, self.root, job, owner="w1"), "skipped")
+        self.assertEqual(await worker.process_job(sess, self.root, vars(job), owner="w1"), "skipped")
         self.assertTrue(path.exists())
 
     def test_retry_schedule_and_exhaustion(self):
@@ -70,10 +71,10 @@ class ReportCleanupQueueTests(unittest.IsolatedAsyncioTestCase):
     async def test_permanent_failure_not_retried(self):
         sid, rid = uuid.uuid4(), uuid.uuid4()
         rel = service.build_report_relative_path(sid, rid, "html")
-        os.symlink(self.root, self.root / "bad.html")
+        (self.root / "bad.html").mkdir()  # a directory must never be removed
         sess = FakeLifecycleSession()
         job = _job("reports/bad.html", attempts=1, owner="w1")
-        self.assertEqual(await worker.process_job(sess, self.root, job, owner="w1"), "failed")
+        self.assertEqual(await worker.process_job(sess, self.root, vars(job), owner="w1"), "failed")
 
     async def test_transient_failure_goes_to_retry(self):
         sid, rid = uuid.uuid4(), uuid.uuid4()
@@ -82,20 +83,20 @@ class ReportCleanupQueueTests(unittest.IsolatedAsyncioTestCase):
         sess = FakeLifecycleSession()
         job = _job(rel, attempts=1, owner="w1")
         with unittest.mock.patch.object(storage, "safe_unlink_report", side_effect=storage.ReportCleanupTransientError("winerror 32 locked")):
-            self.assertEqual(await worker.process_job(sess, self.root, job, owner="w1"), "retry")
+            self.assertEqual(await worker.process_job(sess, self.root, vars(job), owner="w1"), "retry")
 
     async def test_multiple_workers_claim_distinct_jobs(self):
         class _ClaimSess(FakeLifecycleSession):
-            async def execute(self, stmt):
+            async def execute(self, stmt, params):
                 rows = list(self.jobs.values())
                 if "FOR UPDATE SKIP LOCKED" in str(stmt):
                     rows = [r for r in rows if r.status in ("pending", "retry")]
-                    return FakeResult([dict(id=r.id, relative_path=r.relative_path, attempts=1, max_attempts=5, locked_by="w2") for r in rows[:10]])
+                    return FakeResult([dict(id=r.id, relative_path=r.relative_path, attempts=1, max_attempts=5, locked_by="w2") for r in rows[:params["batch_size"]]])
                 return FakeResult([])
         a, b = _job("reports/a.html", status="pending"), _job("reports/b.html", status="pending")
         sess = _ClaimSess(jobs={a.id: a, b.id: b})
         claimed = await worker.claim_jobs(sess, batch_size=1, lease_seconds=120, owner="w2")
-        self.assertLessEqual(len(claimed), 1)
+        self.assertEqual(len(claimed), 1)
 
     async def test_expired_lease_recovery(self):
         stale = _job("reports/stale.html", status="processing", locked_minutes_ago=30)
@@ -109,7 +110,7 @@ class ReportCleanupQueueTests(unittest.IsolatedAsyncioTestCase):
         sess = FakeLifecycleSession()
         job = _job(rel, owner="w-crashed")
         storage.safe_unlink_report(self.root, rel)
-        self.assertEqual(await worker.process_job(sess, self.root, job, owner="w-crashed"), "completed")
+        self.assertEqual(await worker.process_job(sess, self.root, vars(job), owner="w-crashed"), "completed")
 
     def test_old_worker_cannot_overwrite_reassigned_job(self):
         self.assertIn("locked_by = :owner", str(worker._finish_job.__code__.co_consts))

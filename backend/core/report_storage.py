@@ -13,15 +13,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from core.reports import (
-    REPORT_EXTENSIONS,
-    build_report_relative_path,
-    cleanup_report_file,
-    create_report_file,
-    report_extension,
-    safe_report_path,
-    write_report_atomic,
-)
+from core.reports import safe_report_path
 from core.secure_logging import redact_secrets
 
 ALLOWED_SUFFIXES = frozenset((".html", ".json", ".csv", ".sarif.json"))
@@ -237,3 +229,38 @@ def is_temp_or_recent(path: Path, *, recent_seconds: int = 60) -> bool:
         return (time.time() - path.stat().st_mtime) < recent_seconds
     except OSError:
         return True
+
+
+def inspect_reports(root, references, jobs):
+    """Compare stored references with files without changing either."""
+    from collections import Counter
+
+    root = Path(root).resolve()
+    refs = Counter()
+    invalid = 0
+    for name in references:
+        try:
+            refs[canonical_report_path(root, name or "")] += 1
+        except (ValueError, OSError):
+            invalid += 1
+    existing = set()
+    sizes = []
+    if not root.is_dir():
+        raise FileNotFoundError("Reports directory unavailable")
+    for path in root.rglob("*"):
+        if not is_expected_report_name(path.name):
+            continue
+        try:
+            rel = canonical_report_path(root, path)
+            if path.is_file():
+                existing.add(rel)
+                if rel not in refs and not is_temp_or_recent(path):
+                    sizes.append(path.stat().st_size)
+        except (ValueError, OSError):
+            invalid += 1
+    return dict(total_report_files=len(existing), referenced_files=len(existing.intersection(refs)),
+                orphan_candidates=len(sizes), missing_files=len(set(refs) - existing),
+                shared_files=sum(n > 1 for n in refs.values()), invalid_paths=invalid,
+                pending_cleanup_jobs=sum(jobs.get(k, 0) for k in ("pending", "processing", "retry")),
+                failed_cleanup_jobs=jobs.get("failed", 0), estimated_orphan_size_bytes=sum(sizes),
+                dry_run=True)

@@ -20,11 +20,13 @@ from core.reports import (
     render_html,
     render_json,
     render_sarif,
-    report_filename,
+    build_report_relative_path,
+    safe_report_path,
     report_summary,
 )
 from models.database import get_session
 from models.schemas import Evidence, Finding, Report, Scan
+from models.triage import FindingTriage, DEFAULT_VALIDATION
 
 router = APIRouter()
 
@@ -62,15 +64,20 @@ async def _collect(session: AsyncSession, scan_id: uuid.UUID):
 
     rows = (
         await session.execute(
-            select(Finding, Evidence)
+            select(Finding, Evidence, FindingTriage.validation)
+            .select_from(Finding)
+            .outerjoin(FindingTriage, FindingTriage.finding_id == Finding.id)
             .join(Evidence, Evidence.finding_id == Finding.id, isouter=True)
             .where(Finding.scan_id == scan_id)
         )
     ).all()
 
     findings: dict = {}
-    for finding, evidence in rows:
+    for finding, evidence, validation in rows:
         entry = findings.setdefault(finding.id, _finding_dict(finding))
+        entry["validation"] = validation or DEFAULT_VALIDATION
+        entry["analyzer_version"] = None
+        entry["scan_id"] = str(scan_id)
         if evidence is not None:
             entry["evidences"].append(
                 {
@@ -148,10 +155,14 @@ async def generate_report(
     content, ext = _render(fmt, scan, findings)
 
     directory = _reports_dir()
-    path = directory / report_filename(str(scan_id), fmt)
-    path.write_text(content, encoding="utf-8")
+    report_id = uuid.uuid4()
+    path = safe_report_path(directory, build_report_relative_path(scan_id, report_id, ext))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("x", encoding="utf-8") as output:
+        output.write(content)
 
     report = Report(
+        id=report_id,
         scan_id=scan_id,
         format=fmt,
         file_path=str(path),
@@ -193,7 +204,10 @@ async def download_report(report_id: uuid.UUID, session: AsyncSession = Depends(
     if not report:
         raise HTTPException(status_code=404, detail="Report not found")
 
-    path = Path(report.file_path or "")
+    try:
+        path = safe_report_path(_reports_dir(), report.file_path or "")
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Invalid report path") from None
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Report file is missing; generate it again")
 

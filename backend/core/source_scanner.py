@@ -174,10 +174,14 @@ def scan_path(
         max_file_bytes=max_file_bytes,
         max_total_bytes=max_total_bytes,
     )
+    # Include inventory time in the same budget. Zero disables the deadline.
+    remaining = max_scan_duration_s
+    if remaining:
+        remaining = max(1e-9, remaining - (time.perf_counter() - started))
     outcome = scan_inventory(
         inventory,
         per_file_timeout_s=per_file_timeout_s,
-        max_scan_duration_s=max_scan_duration_s,
+        max_scan_duration_s=remaining,
         max_concurrent_files=max_concurrent_files,
     )
     outcome.duration_ms = int((time.perf_counter() - started) * 1000)
@@ -345,7 +349,7 @@ def scan_inventory(
             }
         )
 
-    deadline = (time.monotonic() + max_scan_duration_s) if max_scan_duration_s else None
+    deadline = (time.perf_counter() + max_scan_duration_s) if max_scan_duration_s else None
     root_str = str(inventory.root)
 
     def _merge(result: dict, file_path: str) -> None:
@@ -368,7 +372,7 @@ def scan_inventory(
             outcome.files_scanned += 1
 
     def _deadline_exceeded() -> bool:
-        return deadline is not None and time.monotonic() > deadline
+        return deadline is not None and time.perf_counter() >= deadline
 
     workers = max(1, int(max_concurrent_files or 1))
 
@@ -411,6 +415,10 @@ def scan_inventory(
                 _merge(future.result(), file.path)
         finally:
             executor.shutdown(wait=False, cancel_futures=True)
+
+    if _deadline_exceeded() and not any(f.get("kind") == "scan_timeout" for f in outcome.failures):
+        outcome.limited = True
+        outcome.failures.append({"path": "", "kind": "scan_timeout", "reason": "Time budget exceeded"})
 
     # مرتب‌سازی قطعی: ابتدا شدت، سپس مسیر و شماره خط
     outcome.findings.sort(

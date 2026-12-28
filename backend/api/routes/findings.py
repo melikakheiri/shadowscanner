@@ -1,7 +1,9 @@
+from datetime import datetime
+from core.secure_logging import redact_record
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,6 +15,13 @@ router = APIRouter()
 
 # ── Pydantic Schemas ─────────────────────────
 class EvidenceResponse(BaseModel):
+    created_at: datetime | None = None
+
+    @field_validator("title", "request_data", "response_data", "payload", "raw_data", "extra_data")
+    @classmethod
+    def sanitize(cls, value):
+        return redact_record(value)
+
     id: uuid.UUID
     ev_type: str
     title: str | None
@@ -27,6 +36,13 @@ class EvidenceResponse(BaseModel):
 
 
 class FindingResponse(BaseModel):
+    created_at: datetime | None = None
+
+    @field_validator("title", "description", "location", "impact", "remediation", "evidence_summary", "parameter")
+    @classmethod
+    def sanitize(cls, value):
+        return redact_record(value)
+
     id: uuid.UUID
     scan_id: uuid.UUID
     title: str

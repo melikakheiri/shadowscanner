@@ -23,13 +23,13 @@ class TriageFilterTests(unittest.IsolatedAsyncioTestCase):
     async def test_status_filter_without_triage_rows(self):
         res = await route.triage_inbox(status="open", session=self.session)
         # 2000 rows with triage (1/3 open) + 1000 rows without triage defaulting to open
-        self.assertEqual(res["counts"]["total"], 2000 // 3 + 1000)
+        self.assertEqual(res["counts"]["total"], sum((r["status"] or "open") == "open" for r in self.rows))
         defaults = [i for i in res["items"] if i["note"] == ""]
         self.assertTrue(all(i["status"] == "open" and i["validation"] == "uncertain" for i in defaults))
 
     async def test_validation_filter(self):
         res = await route.triage_inbox(validation="validated", session=self.session)
-        self.assertEqual(res["counts"]["total"], 2000 // 3)
+        self.assertEqual(res["counts"]["total"], sum(r["validation"] == "validated" for r in self.rows))
         self.assertTrue(all(i["validation"] == "validated" for i in res["items"]))
 
     async def test_scan_id_filter(self):
@@ -55,8 +55,9 @@ class TriageFilterTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_english_search_case_insensitive(self):
         res = await route.triage_inbox(q="  SYNTHETIC FINDING 42 ", session=self.session)
-        self.assertEqual(res["counts"]["total"], 1)
-        self.assertEqual(res["items"][0]["title"], "Synthetic finding 42")
+        expected = {r["title"] for r in self.rows if "synthetic finding 42" in r["title"].lower()}
+        self.assertEqual(res["counts"]["total"], len(expected))
+        self.assertEqual({r["title"] for r in res["items"]}, expected)
 
     async def test_special_characters_literal(self):
         res = await route.triage_inbox(q="%_%", session=self.session)

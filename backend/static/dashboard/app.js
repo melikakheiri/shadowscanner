@@ -34,11 +34,13 @@ const state = {
   rules: null,
   sourceDetail: null,
   chat: { messages: [], suggestions: [], pending: false },
-  terminalLogs: [
-    { text: 'Initializing ShadowScanner v1.1.1...', ok: false },
-    { text: 'Local rule-based profile loaded', ok: false },
-    { text: 'Checking analyzer modules ........ [OK]', ok: true },
-  ],
+  terminalLogs: [],
+  page: 1,
+  dataError: false,
+  triageVersions: new Map(),
+  triageDrafts: new Map(),
+  triageBusy: false,
+  globalCounts: null,
   heroPreset: 'quick',
   modal: null,
   busy: false,
@@ -55,14 +57,14 @@ const I18N = {
     'top.refresh': 'به‌روزرسانی', 'top.theme': '☀️', 'top.lang': 'EN',
     'title.overview': 'نمای کلی امنیت', 'title.findings': 'یافته‌های امنیتی', 'title.scans': 'اسکن‌های وب',
     'title.source': 'اسکن سورس‌کد', 'title.targets': 'هدف‌های مجاز', 'title.assistant': 'دستیار هوشمند محلی',
-    'hero.online': 'SYSTEM ONLINE',
-    'hero.ready': 'Ready to scan',
+    'hero.online': 'DASHBOARD',
+    'hero.ready': 'Scan workspace',
     'hero.sub': 'سیستم و اهداف وب خود را برای ریسک‌های امنیتی و خطاهای پیکربندی بررسی کنید.',
     'hero.quick': 'Quick scan (سریع)',
     'hero.full': 'Full active scan (کامل)',
     'hero.source': 'Source code scan (سورس)',
     'hero.start': '▷ Start scan',
-    'panel.latest': 'آخرین یافته‌ها',
+    'panel.latest': 'یافته‌های اولویت‌دار',
     'panel.viewAll': 'مشاهده همه ↗',
     'panel.terminal': 'Live terminal',
     'panel.clear': 'پاک‌کردن',
@@ -83,14 +85,14 @@ const I18N = {
     'top.refresh': 'Refresh', 'top.theme': '☀️', 'top.lang': 'فا',
     'title.overview': 'Security overview', 'title.findings': 'Security findings', 'title.scans': 'Scan history',
     'title.source': 'Source code scan', 'title.targets': 'Authorized targets', 'title.assistant': 'Local assistant',
-    'hero.online': 'SYSTEM ONLINE',
-    'hero.ready': 'Ready to scan',
+    'hero.online': 'DASHBOARD',
+    'hero.ready': 'Scan workspace',
     'hero.sub': 'Check your system for security risks and misconfigurations.',
     'hero.quick': 'Quick scan',
     'hero.full': 'Full active scan',
     'hero.source': 'Source code scan',
     'hero.start': '▷ Start scan',
-    'panel.latest': 'Latest findings',
+    'panel.latest': 'Priority findings',
     'panel.viewAll': 'View all ↗',
     'panel.terminal': 'Live terminal',
     'panel.clear': 'Clear',
@@ -134,7 +136,11 @@ function applyLang(lang) {
 
 function sevLabel(key) { return t('sev.' + key) || key; }
 function statusLabel(key) { return t('st.' + key) || key; }
-function scanStatusLabel(key) { return t('scan.' + key) || key; }
+function scanStatusLabel(key) {
+  const special = {queued: 'در صف', partial: 'ناقص', skipped: 'ردشده'};
+  if (Object.hasOwn(special, key)) return currentLang() === 'fa' ? special[key] : key;
+  return Object.hasOwn(SCAN_STATUS_FA, key) ? t('scan.' + key) : key || '—';
+}
 function sevMap() { return Object.fromEntries(SEVERITIES.map((key) => [key, sevLabel(key)])); }
 function statusMap() { return Object.fromEntries(Object.keys(STATUS_FA).map((key) => [key, statusLabel(key)])); }
 
@@ -171,7 +177,7 @@ function sevBadge(severity) {
 }
 
 function statusPill(status) {
-  const map = { completed: 'pill-ok', failed: 'pill-danger', cancelled: 'pill-warn' };
+  const map = { completed: 'pill-ok', failed: 'pill-danger', cancelled: 'pill-warn', partial: 'pill-warn', skipped: 'pill-warn' };
   return `<span class="badge ${map[status] || 'pill'}">${esc(scanStatusLabel(status) || status)}</span>`;
 }
 
@@ -192,7 +198,7 @@ function logTerminal(text, ok = false) {
 
 function renderTerminalLines() {
   if (!state.terminalLogs.length) {
-    return '<div class="term-line"><span class="term-prompt">&gt;</span><span>Awaiting command</span></div><span class="term-cursor"></span>';
+    return '<div class="term-line"><span class="term-prompt">&gt;</span><span>No events</span></div><span class="term-cursor"></span>';
   }
   return state.terminalLogs.map((entry) => `
     <div class="term-line">
@@ -295,10 +301,14 @@ async function api(path, options = {}) {
   const base = await resolveApiBase();
   const targetUrl = /^https?:\/\//i.test(path) ? path : base + (path.startsWith('/') ? path : '/' + path);
   const response = await fetch(targetUrl, {
-    headers: { 'Content-Type': 'application/json', ...(key ? { 'X-API-Key': key } : {}) },
     ...options,
+    headers: { 'Content-Type': 'application/json', ...(key ? { 'X-API-Key': key } : {}), ...options.headers },
   });
 
+  if (options.csv && response.ok) {
+    if (!response.headers.get('content-type')?.includes('text/csv')) throw Error('Invalid CSV');
+    return response.blob();
+  }
   const text = await response.text();
   let data = null;
 
@@ -328,7 +338,7 @@ async function api(path, options = {}) {
       detail = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
     }
 
-    throw new Error(detail);
+    throw Object.assign(new Error(detail), {status: response.status});
   }
 
   return data;
@@ -358,22 +368,79 @@ function toast(message) {
 // ──────────────────────────────────────────────
 // DATA LOADERS
 // ──────────────────────────────────────────────
+const SS6_SEARCH_DEBOUNCE_MS = 300;
+let _ss6Seq = 0;
+let inboxRequest;
+
+function inboxQuery() {
+  const { severity, status, validation, scanId, query, sort } = state.filters;
+  const params = new URLSearchParams({ sort_by: sort === 'newest' ? 'created_at' : 'severity', sort_order: sort === 'newest' ? 'desc' : 'asc' });
+  for (const [k,v] of Object.entries({severity, status, validation, scan_id: scanId, q: query.trim()})) {
+    if (v) params.set(k, v);
+  }
+  return params;
+}
+
 async function loadTriage() {
-  state.triage = await api('/api/triage/');
+  const seq = ++_ss6Seq;
+  inboxRequest?.abort();
+  inboxRequest = new AbortController();
+  const options = {signal: inboxRequest.signal};
+  const inbox = state.view === 'findings';
+  const params = inboxQuery();
+  params.set('page', state.page);
+  const [stats, page] = await Promise.all([
+    api('/api/triage/stats', options),
+    inbox ? api('/api/triage/?' + params, options) : null,
+  ]);
+  if (seq !== _ss6Seq) return;
+  if (!Number.isInteger(stats?.counts?.total) || !Array.isArray(stats.top_findings) ||
+      (inbox && (!Array.isArray(page?.items) || !page.pagination))) throw Error('Invalid triage response');
+  state.globalCounts = stats.counts;
+  state.triage = page || {items:stats.top_findings, counts:stats.counts};
+}
+
+let receivedSnapshot = false;
+let scanSequence = 0;
+const observed = new Map();
+function recordStatus(scan) {
+  if (!scan.id || typeof scan.status !== 'string' || observed.get(scan.id) === scan.status) return;
+  observed.set(scan.id, scan.status);
+  if (observed.size > 1000) observed.delete(observed.keys().next().value);
+  if (!/^[a-z_]{1,30}$/i.test(scan.status)) return;
+  logTerminal(`Scan ${shortId(scan.id)} → ${scanStatusLabel(scan.status)}`, scan.status === 'completed');
 }
 
 async function loadScans() {
-  const [scans, sourceScans] = await Promise.all([
+  const sequence = ++scanSequence;
+  const [allScans, sourceScans] = await Promise.all([
     api('/api/scans/'),
     api('/api/source-scans/'),
   ]);
-  state.scans = Array.isArray(scans) ? scans : [];
-  state.sourceScans = Array.isArray(sourceScans) ? sourceScans : [];
+  if (!Array.isArray(allScans) || !Array.isArray(sourceScans)) throw Error('Invalid scan response');
+  if (sequence !== scanSequence) return;
+  const scans = allScans.filter(scan => scan.scan_type !== 'source');
+  state.sourceCount = allScans.length - scans.length;
+  const combined = allScans;
+  if (!receivedSnapshot) {
+    receivedSnapshot = true;
+    for (const entry of combined.slice(0, 1000)) observed.set(entry.id, entry.status);
+    logTerminal(`API · Web: ${scans.length} · Source: ${state.sourceCount}`);
+    for (const entry of combined.slice(0, 4).reverse()) {
+      observed.delete(entry.id);
+      recordStatus(entry);
+    }
+  } else {
+    for (const entry of combined.slice(0, 1000)) recordStatus(entry);
+  }
+  state.scans = scans;
+  state.sourceScans = sourceScans;
 }
 
 async function loadTargets() {
   const targets = await api('/api/targets/');
-  state.targets = Array.isArray(targets) ? targets : [];
+  if (!Array.isArray(targets)) throw Error('Invalid target response');
+  state.targets = targets;
 }
 
 async function loadRules() {
@@ -397,19 +464,16 @@ function currentViewFromHash() {
   return ['overview', 'findings', 'scans', 'source', 'targets', 'assistant'].includes(raw) ? raw : 'overview';
 }
 
+let viewSequence = 0;
 async function setView(view) {
+  const sequence = ++viewSequence;
+  if (view !== state.view) clearTimeout(searchTimer);
   state.view = view;
   state.sourceDetail = null;
 
   try {
     if (view === 'overview') {
       await Promise.all([loadTriage(), loadScans(), loadTargets()]);
-      const total = (state.triage.counts && state.triage.counts.total) || 0;
-      const lastMsg = state.terminalLogs[state.terminalLogs.length - 1];
-      if (!lastMsg || !lastMsg.text.includes('findings recorded')) {
-        state.terminalLogs.push({ text: `Previous state loaded (${total} findings recorded)`, ok: false });
-        state.terminalLogs.push({ text: 'Awaiting command', ok: false });
-      }
     } else if (view === 'findings') {
       await loadTriage();
     } else if (view === 'scans') {
@@ -422,13 +486,17 @@ async function setView(view) {
       await loadSuggestions();
     }
   } catch (error) {
-    flash(error.message);
+    if (sequence !== viewSequence || error.name === 'AbortError') return;
+    state.dataError = true;
+    render();
+    return;
   }
-
+  if (sequence !== viewSequence) return;
+  state.dataError = false;
   render();
+  markRefresh();
 }
 
-// ──────────────────────────────────────────────
 // RENDER: SHELL
 // ──────────────────────────────────────────────
 function render() {
@@ -438,10 +506,15 @@ function render() {
 
   $('#page-title').textContent = t('title.' + state.view);
 
-  const openCount = (state.triage.items || []).filter((item) => item.status === 'open').length;
-  $('#nav-findings-count').textContent = fmtNum(openCount);
-
+  const openCount = state.globalCounts?.open_findings;
+  $('#nav-findings-count').textContent = state.dataError || openCount == null ? '—' : fmtNum(openCount);
   const view = $('#view');
+  if (state.dataError) {
+    $('#last-refresh').textContent = '—';
+    view.innerHTML = '<div role="alert" class="card">' +
+      (currentLang() === 'fa' ? 'داده در دسترس نیست. دوباره به‌روزرسانی کنید.' : 'Data unavailable. Refresh to retry.') + '</div>';
+    return;
+  }
 
   if (state.view === 'overview') {
     view.innerHTML = renderOverview();
@@ -451,7 +524,6 @@ function render() {
   else if (state.view === 'targets') view.innerHTML = renderTargets();
   else if (state.view === 'assistant') view.innerHTML = renderAssistant();
 
-  markRefresh();
 }
 
 // ──────────────────────────────────────────────
@@ -460,20 +532,17 @@ function render() {
 function renderOverview() {
   const items = state.triage.items || [];
   const counts = state.triage.counts || { total: 0, by_severity: {}, by_status: {} };
-  const byStatus = counts.by_status || {};
-  const validated = items.filter((item) => item.validation === 'validated').length;
-  const total = counts.total || 0;
+  const validated = counts.validated_findings;
+  const total = counts.total;
 
-  const sortedFindings = [...items].sort(
-    (a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity)
-  ).slice(0, 5);
+  const sortedFindings = items.slice(0, 5);
 
   const cards = [
-    { label: currentLang() === 'en' ? 'Open findings' : 'یافته‌های باز', value: byStatus.open || 0, sub: currentLang() === 'en' ? 'Awaiting triage' : 'در انتظار تریاژ' },
+    { label: currentLang() === 'en' ? 'Open findings' : 'یافته‌های باز', value: counts.open_findings, sub: currentLang() === 'en' ? 'Awaiting triage' : 'در انتظار تریاژ' },
     { label: currentLang() === 'en' ? 'Total findings' : 'کل یافته‌ها', value: total, sub: currentLang() === 'en' ? 'Web + Source' : 'اسکن وب + سورس' },
     { label: currentLang() === 'en' ? 'Validated' : 'تأییدشده', value: validated, sub: 'validation=validated' },
     { label: currentLang() === 'en' ? 'Web scans' : 'اسکن‌های وب', value: state.scans.length, sub: currentLang() === 'en' ? 'Active & history' : 'اجرا و تاریخچه' },
-    { label: currentLang() === 'en' ? 'Source scans' : 'اسکن‌های سورس', value: state.sourceScans.length, sub: currentLang() === 'en' ? 'AST + 35 rules' : 'قاعده‌ای + AST' },
+    { label: currentLang() === 'en' ? 'Source scans' : 'اسکن‌های سورس', value: state.sourceCount, sub: currentLang() === 'en' ? 'Source history' : 'قاعده‌ای + AST' },
     { label: currentLang() === 'en' ? 'Targets' : 'هدف‌ها', value: state.targets.length, sub: currentLang() === 'en' ? 'Scoped origins' : 'دامنه‌های مجاز' },
   ];
 
@@ -544,7 +613,7 @@ function renderOverview() {
       ${cards.map((card) => `
         <div class="stat">
           <div class="stat-label">${esc(card.label)}</div>
-          <div class="stat-value">${fmtNum(card.value)}</div>
+          <div class="stat-value">${card.value == null ? '—' : fmtNum(card.value)}</div>
           <div class="stat-sub">${esc(card.sub)}</div>
         </div>`).join('')}
     </section>
@@ -554,47 +623,19 @@ function renderOverview() {
 // ──────────────────────────────────────────────
 // VIEW: FINDINGS
 // ──────────────────────────────────────────────
-function filteredFindings() {
-  const filters = state.filters;
-  const query = (filters.query || '').trim().toLowerCase();
-  const list = (state.triage.items || []).filter((item) => {
-    if (filters.severity && item.severity !== filters.severity) return false;
-    if (filters.status && item.status !== filters.status) return false;
-    if (filters.validation && item.validation !== filters.validation) return false;
-    if (filters.scanId && item.scan_id !== filters.scanId) return false;
-    if (query) {
-      const haystack = `${item.title || ''} ${item.location || ''} ${item.category || ''} ${item.cwe_id || ''}`.toLowerCase();
-      if (!haystack.includes(query)) return false;
-    }
-    return true;
-  });
-
-  if (filters.sort === 'newest') {
-    list.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
-  } else {
-    list.sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity));
-  }
-  return list;
-}
-
-function exportFindingsCsv() {
-  const rows = filteredFindings();
-  const columns = ['severity', 'status', 'validation', 'category', 'cwe_id', 'title', 'location', 'created_at'];
-  const cell = (value) => `"${String(value == null ? '' : value).replace(/"/g, '""')}"`;
-  const lines = ['\ufeff' + columns.join(',')];
-  rows.forEach((item) => lines.push(columns.map((col) => cell(item[col])).join(',')));
-  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
+async function exportFindingsCsv() {
+  const params = state.view === 'findings' ? inboxQuery() : new URLSearchParams();
+  const blob = await api('/api/triage/export.csv?' + params, {csv: true});
   const link = document.createElement('a');
-  link.href = url;
-  link.download = `shadowscanner-findings-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.href = URL.createObjectURL(blob);
+  link.download = 'shadowscanner-findings.csv';
   link.click();
-  URL.revokeObjectURL(url);
-  toast(`${t('toast.exported')} (${rows.length})`);
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  toast(t('toast.exported'));
 }
 
 function renderFindings() {
-  const items = filteredFindings();
+  const {items, pagination} = state.triage;
   const filters = state.filters;
 
   const options = (map, selected, placeholder) => `
@@ -635,6 +676,11 @@ function renderFindings() {
         </div>
       </div>
 
+      <div class="row">
+        <button class="btn" data-action="previous-page" aria-label="Previous" ${pagination?.has_previous ? '' : 'disabled'}>‹</button>
+        <span>${fmtNum(state.page)} / ${fmtNum(pagination?.total_pages || 1)}</span>
+        <button class="btn" data-action="next-page" aria-label="Next" ${pagination?.has_next ? '' : 'disabled'}>›</button>
+      </div>
       ${filters.scanId ? `
         <p class="card-note" style="margin-top:10px">
           Scan filter <span class="mono">${esc(shortId(filters.scanId))}</span> —
@@ -770,7 +816,7 @@ function renderSource() {
     <div class="card">
       <div class="card-head"><h2>اسکن سورس‌کد جدید / Source Audit</h2></div>
       <p class="card-note">
-        ${fmtNum(rules.count || 0)} قاعده ثابت + تحلیل AST روی ${esc(languages || 'Python · JS/TS · PHP · Java · Go')} —
+        ${rules.count == null ? '—' : fmtNum(rules.count)} قاعده ثابت + تحلیل AST روی ${esc(languages || 'Python · JS/TS · PHP · Java · Go')} —
         کد فقط خوانده می‌شود و هرگز اجرا نمی‌شود.
       </p>
       <div class="row">
@@ -849,9 +895,9 @@ function renderSourceDetail() {
       </div>
 
       <div class="grid grid-3" style="margin-bottom:12px">
-        <div class="stat"><div class="stat-label">Files scanned</div><div class="stat-value">${fmtNum(source.files_scanned || 0)}</div></div>
-        <div class="stat"><div class="stat-label">Lines scanned</div><div class="stat-value">${fmtNum(source.lines_scanned || 0)}</div></div>
-        <div class="stat"><div class="stat-label">Findings</div><div class="stat-value">${fmtNum(source.findings || 0)}</div></div>
+        <div class="stat"><div class="stat-label">Files scanned</div><div class="stat-value">${source.files_scanned == null ? '—' : fmtNum(source.files_scanned)}</div></div>
+        <div class="stat"><div class="stat-label">Lines scanned</div><div class="stat-value">${source.lines_scanned == null ? '—' : fmtNum(source.lines_scanned)}</div></div>
+        <div class="stat"><div class="stat-label">Findings</div><div class="stat-value">${source.findings == null ? '—' : fmtNum(source.findings)}</div></div>
       </div>
 
       ${source.limited ? '<div class="alert">اسکن به سقف تعیین‌شده رسید؛ پوشش کامل نیست.</div>' : ''}
@@ -928,14 +974,9 @@ function renderTargets() {
 // VIEW: ASSISTANT
 // ──────────────────────────────────────────────
 async function loadSuggestions() {
-  if (state.chat.suggestions.length) return;
-
-  try {
-    const data = await api('/api/assistant/suggestions');
-    state.chat.suggestions = Array.isArray(data.suggestions) ? data.suggestions : [];
-  } catch (_) {
-    state.chat.suggestions = [];
-  }
+  const data = await api('/api/assistant/suggestions');
+  if (!Array.isArray(data?.suggestions)) throw Error('Invalid suggestions');
+  state.chat.suggestions = data.suggestions;
 }
 
 function renderAssistant() {
@@ -1041,8 +1082,11 @@ async function openFinding(findingId) {
       api(`/api/findings/${encodeURIComponent(findingId)}`),
       api(`/api/triage/${encodeURIComponent(findingId)}`),
     ]);
+    if (state.modal?.findingId !== findingId) return;
+    state.triageVersions.set(findingId, triage.version);
     state.modal = { findingId, loading: false, detail, triage };
   } catch (error) {
+    if (state.modal?.findingId !== findingId) return;
     state.modal = null;
     flash(error.message);
   }
@@ -1102,6 +1146,7 @@ function renderModal() {
     <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px">
       ${sevBadge(detail.severity)}
       ${triagePill(triage.status)}
+      <span class="badge pill">Validation: ${esc(triage.validation || 'unknown')}</span>
       ${detail.cwe_id ? `<span class="badge pill">${esc(detail.cwe_id)}</span>` : ''}
       ${detail.category ? `<span class="badge pill">${esc(detail.category)}</span>` : ''}
       ${detail.confidence ? `<span class="badge pill">confidence: ${esc(detail.confidence)}</span>` : ''}
@@ -1110,6 +1155,8 @@ function renderModal() {
 
     ${detail.location ? `<p class="mono cell-sub">${esc(detail.http_method ? detail.http_method + ' ' : '')}${esc(detail.location)}${detail.parameter ? `  (param: ${esc(detail.parameter)})` : ''}</p>` : ''}
 
+    <p class="cell-sub">Scan: ${esc(detail.scan_id || '—')} · ${esc(fmtDate(detail.created_at))}</p>
+    <p class="cell-sub">${currentLang() === 'fa' ? 'زمان ثبت یافته نمایش داده می‌شود. نسخهٔ تحلیلگر ثبت نشده است. متن بازتولید، مدرک اجرای موفق نیست.' : 'Finding creation time. Analyzer version unavailable. A generated example does not verify execution.'}</p>
     <h3>Description</h3>
     <p>${esc(detail.description || '—')}</p>
 
@@ -1146,6 +1193,11 @@ function renderModal() {
     </div>
   `;
 
+  const draft = state.triageDrafts.get(state.modal.findingId);
+  if (draft) {
+    $('#triage-note').value = draft.note;
+    $('#triage-validation').value = draft.validation;
+  }
   modal.hidden = false;
 }
 
@@ -1190,8 +1242,11 @@ async function handleAction(action, element) {
   if (state.busy) return;
 
   try {
+    if (action === 'previous-page' || action === 'next-page') {
+      state.page = Math.max(1, state.page + (action === 'next-page' ? 1 : -1));
+      return setView('findings');
+    }
     if (action === 'refresh') {
-      logTerminal('Refreshing workspace state...');
       await setView(state.view);
       return;
     }
@@ -1200,7 +1255,6 @@ async function handleAction(action, element) {
       const presetEl = $('#hero-preset');
       const preset = presetEl ? presetEl.value : 'quick';
       state.heroPreset = preset;
-      logTerminal(`Selected preset: ${preset} scan`);
       if (preset === 'source') {
         window.location.hash = '#/source';
       } else {
@@ -1210,7 +1264,7 @@ async function handleAction(action, element) {
     }
 
     if (action === 'clear-terminal') {
-      state.terminalLogs = [{ text: 'Terminal cleared. Awaiting command', ok: false }];
+      state.terminalLogs = [];
       const box = $('#live-terminal');
       if (box) box.innerHTML = renderTerminalLines();
       return;
@@ -1224,7 +1278,8 @@ async function handleAction(action, element) {
 
     if (action === 'clear-scan-filter') {
       state.filters.scanId = '';
-      render();
+      state.page = 1;
+      await setView('findings');
       return;
     }
 
@@ -1253,40 +1308,43 @@ async function handleAction(action, element) {
       return;
     }
 
-    if (action === 'triage-status') {
-      const status = element.dataset.status;
-      state.busy = true;
-      await api(`/api/triage/${encodeURIComponent(state.modal.findingId)}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status }),
-      });
-      await loadTriage();
-      state.modal.triage = await api(`/api/triage/${encodeURIComponent(state.modal.findingId)}`);
-      renderModal();
-      render();
-      toast(`Status → ${statusLabel(status) || status}`);
-      state.busy = false;
-      return;
-    }
-
-    if (action === 'save-triage') {
-      const validation = $('#triage-validation').value;
-      const note = $('#triage-note').value;
-      state.busy = true;
-      await api(`/api/triage/${encodeURIComponent(state.modal.findingId)}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ validation, note }),
-      });
-      await loadTriage();
-      state.modal.triage = await api(`/api/triage/${encodeURIComponent(state.modal.findingId)}`);
-      renderModal();
-      render();
-      toast('Triage saved');
-      state.busy = false;
+    if (action === 'triage-status' || action === 'save-triage') {
+      if (state.triageBusy || !state.modal?.triage) return;
+      const id = state.modal.findingId;
+      const version = state.triageVersions.get(id);
+      if (!Number.isInteger(version)) throw Error('Missing triage version');
+      const draft = {validation: $('#triage-validation').value, note: $('#triage-note').value};
+      const patch = action === 'save-triage' ? draft : {status: element.dataset.status};
+      state.triageBusy = true;
+      try {
+        const updated = await api(`/api/triage/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          headers: {'If-Match': String(version)},
+          body: JSON.stringify({...patch, expected_version: version}),
+        });
+        state.triageVersions.set(id, updated.version);
+        if (action === 'save-triage') state.triageDrafts.delete(id);
+        else if (draft.note !== updated.note || draft.validation !== updated.validation) state.triageDrafts.set(id, draft);
+        if (state.modal?.findingId === id) {
+          state.modal.triage = updated;
+          renderModal();
+        }
+        await loadTriage();
+        render();
+        toast('Triage saved');
+      } catch (error) {
+        if (error.status !== 409) throw error;
+        state.triageDrafts.set(id, draft);
+        if (state.modal?.findingId === id) await openFinding(id);
+        flash(currentLang() === 'fa' ? 'رکورد تغییر کرده است. پیش‌نویس شما حفظ شد. قبل از ذخیره دوباره بررسی کنید.' : 'Record changed. Review your draft before saving again.');
+      } finally {
+        state.triageBusy = false;
+      }
       return;
     }
 
     if (action === 'show-scan-findings') {
+      state.page = 1;
       state.filters.scanId = element.dataset.id;
       window.location.hash = '#/findings';
       return;
@@ -1333,7 +1391,7 @@ async function handleAction(action, element) {
     }
 
     if (action === 'export-findings') {
-      exportFindingsCsv();
+      await exportFindingsCsv();
       return;
     }
 
@@ -1352,7 +1410,6 @@ async function handleAction(action, element) {
       const id = element.dataset.id;
       state.busy = true;
       await api(`/api/scans/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      logTerminal(`Scan ${shortId(id)} cancelled by user`);
       await loadScans();
       state.busy = false;
       render();
@@ -1382,7 +1439,6 @@ async function handleAction(action, element) {
           confirmed: true,
         }),
       });
-      logTerminal(`Web scan ${shortId(created.id)} started [profile=${profile}]`, true);
       await loadScans();
       state.busy = false;
       render();
@@ -1411,7 +1467,6 @@ async function handleAction(action, element) {
           config: { limits: { max_files: maxFiles } },
         }),
       });
-      logTerminal(`Source scan ${shortId(created.id)} started on ${path}`, true);
       await loadScans();
       state.busy = false;
       render();
@@ -1441,7 +1496,6 @@ async function handleAction(action, element) {
           scope_config: { allowed_path_prefixes: prefixes, allow_subdomains: subdomains },
         }),
       });
-      logTerminal(`Target registered: ${name} (${baseUrl})`, true);
       await loadTargets();
       state.busy = false;
       render();
@@ -1502,7 +1556,8 @@ document.addEventListener('change', (event) => {
   const select = event.target.closest('[data-filter]');
   if (select) {
     state.filters[select.dataset.filter] = select.value;
-    render();
+    state.page = 1;
+    setView('findings');
     return;
   }
   if (event.target.id === 'hero-preset') {
@@ -1524,12 +1579,17 @@ $('#modal').addEventListener('click', (event) => {
 window.addEventListener('hashchange', () => setView(currentViewFromHash()));
 
 // polling سبک برای اسکن‌های در حال اجرا
+let polling = false;
 setInterval(async () => {
-  if (state.modal) return;
+  if (state.modal || polling || document.hidden || state.busy) return;
   if (!['overview', 'scans', 'source'].includes(state.view)) return;
 
+  const sequence = viewSequence;
+  polling = true;
   try {
-    await Promise.all([loadScans(), loadTriage()]);
+    if (state.dataError) return await setView(state.view);
+    await Promise.all(state.view === 'overview' ? [loadScans(), loadTriage(), loadTargets()] : [loadScans()]);
+    if (sequence !== viewSequence || state.modal || state.dataError) return;
 
     if (state.view === 'scans') {
       const list = $('#web-scan-list');
@@ -1543,7 +1603,11 @@ setInterval(async () => {
 
     markRefresh();
   } catch (_) {
-    /* polling نباید صفحه را خراب کند */
+    if (sequence === viewSequence) {
+      $('#last-refresh').textContent = currentLang() === 'fa' ? 'دادهٔ قبلی · خطای دریافت' : 'Stale · refresh failed';
+    }
+  } finally {
+    polling = false;
   }
 }, 5000);
 
@@ -1565,15 +1629,19 @@ function initTheme() {
 
 // ── به‌روزرسانی زنده با WebSocket ──
 function applyLive(snapshot) {
-  const scans = (snapshot && snapshot.scans) || [];
+  if (!Array.isArray(snapshot?.scans) || state.dataError) return;
+  const scans = snapshot.scans;
   const byId = new Map(scans.map((s) => [String(s.id), s]));
   let changed = false;
 
   state.scans = state.scans.map((scan) => {
     const live = byId.get(String(scan.id));
-    if (live && live.status !== scan.status) {
+    if (live && typeof live.status === 'string' && live.status !== scan.status) {
+      if (['completed', 'failed', 'cancelled'].includes(scan.status) &&
+          ['pending', 'queued', 'running'].includes(live.status)) return scan;
       changed = true;
-      logTerminal(`Scan ${shortId(scan.id)} → ${live.status.toUpperCase()}`, live.status === 'completed');
+      recordStatus(live);
+      scanSequence++;
       return { ...scan, status: live.status, completed_at: live.completed_at, error_message: live.error_message };
     }
     return scan;
@@ -1588,20 +1656,19 @@ function applyLive(snapshot) {
     } else if (state.view === 'overview' && !state.modal) {
       render();
     }
-    markRefresh();
   }
 }
 
 function initLive() {
   if (!window.WebSocket) return;
   const connect = async () => {
-    const key = apiKey();
+    if (apiKey()) return; // authenticated sessions use HTTP polling, never keys in URLs
     let base = '';
     try { base = await resolveApiBase(); } catch (_) { base = ''; }
     const httpOrigin = base || (location.protocol.startsWith('http') ? location.origin : 'http://127.0.0.1:3000');
     const wsOrigin = httpOrigin.replace(/^http/i, 'ws');
     let socket;
-    try { socket = new WebSocket(`${wsOrigin}/ws/scans${key ? `?api_key=${encodeURIComponent(key)}` : ''}`); } catch (_) { setTimeout(connect, 8000); return; }
+    try { socket = new WebSocket(`${wsOrigin}/ws/scans`); } catch (_) { setTimeout(connect, 8000); return; }
     socket.onmessage = (event) => {
       try { applyLive(JSON.parse(event.data)); } catch (_) { /* noop */ }
     };
@@ -1616,12 +1683,14 @@ document.addEventListener('input', (event) => {
   const search = event.target.closest('#findings-search');
   if (!search) return;
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => {
+  searchTimer = setTimeout(async () => {
+    if (state.view !== 'findings') return;
     state.filters.query = search.value;
-    render();
+    state.page = 1;
+    await setView('findings');
     const again = $('#findings-search');
     if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
-  }, 180);
+  }, SS6_SEARCH_DEBOUNCE_MS);
 });
 
 // میان‌برهای صفحه‌کلید: / جستجو، Esc بستن مودال، t تم، l زبان

@@ -9,6 +9,10 @@ SARIF 2.1.0 برای اسکن سورس (قابل آپلود به GitHub Security
 
 from __future__ import annotations
 
+from core.secure_logging import redact_record
+
+from pathlib import Path
+from uuid import UUID
 import csv
 import html
 import io
@@ -18,7 +22,7 @@ from datetime import UTC, datetime
 SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 SARIF_LEVEL = {"critical": "error", "high": "error", "medium": "warning", "low": "warning", "info": "note"}
 REPORT_FORMATS = ("html", "json", "csv", "sarif")
-TOOL_VERSION = "0.2.0"
+TOOL_VERSION = "1.1.1"
 
 
 def _as_dict(finding) -> dict:
@@ -45,6 +49,7 @@ def _as_dict(finding) -> dict:
 
 
 def report_summary(scan: dict, findings: list) -> dict:
+    findings = redact_record(findings)
     by_severity: dict[str, int] = {}
     by_category: dict[str, int] = {}
 
@@ -55,7 +60,7 @@ def report_summary(scan: dict, findings: list) -> dict:
         by_category[cat] = by_category.get(cat, 0) + 1
 
     config = scan.get("config") if isinstance(scan.get("config"), dict) else {}
-    source_summary = config.get("source") if isinstance(config, dict) else None
+    source_summary = redact_record(config.get("source")) if isinstance(config, dict) else None
     completion: dict = {}
     if isinstance(source_summary, dict):
         completion = {
@@ -100,14 +105,14 @@ def report_summary(scan: dict, findings: list) -> dict:
 
 
 def _sorted(findings: list) -> list:
-    return sorted(findings, key=lambda f: (SEVERITY_ORDER.get(str(f.get("severity") or "info"), 9), -(f.get("risk_score") or 0)))
+    return sorted(redact_record(findings), key=lambda f: (SEVERITY_ORDER.get(str(f.get("severity") or "info"), 9), -(f.get("risk_score") or 0)))
 
 
 def render_json(scan: dict, findings: list) -> str:
     payload = {
         "tool": {"name": "ShadowScanner", "version": TOOL_VERSION},
         "summary": report_summary(scan, findings),
-        "scan": _stringify(scan),
+        "scan": _stringify(redact_record(scan)),
         "findings": [_stringify(f) for f in _sorted(findings)],
     }
     return json.dumps(payload, ensure_ascii=False, indent=2, default=str)
@@ -127,7 +132,7 @@ def _stringify(value):
 
 
 def render_csv(findings: list) -> str:
-    columns = ["severity", "confidence", "category", "cwe_id", "title", "location", "parameter", "http_method", "risk_score", "description", "remediation"]
+    columns = ["severity", "confidence", "validation", "scan_id", "created_at", "analyzer_version", "category", "cwe_id", "title", "location", "parameter", "http_method", "risk_score", "description", "remediation"]
     buffer = io.StringIO()
     writer = csv.writer(buffer, quoting=csv.QUOTE_ALL)
     writer.writerow(columns)
@@ -186,6 +191,9 @@ def render_html(scan: dict, findings: list) -> str:
             f"<div class='meta'><span class='sev sev-{e(sev)}'>{e(sev)}</span> "
             f"<span>{e(finding.get('confidence') or '')}</span> <span>{e(finding.get('cwe_id') or '')}</span> "
             f"<span class='mono'>{e(finding.get('location') or '')}</span></div>"
+            f"<p>وضعیت بررسی: {e(finding.get('validation') or 'uncertain')} · "
+            f"زمان ثبت: {e(str(finding.get('created_at') or '—'))} · "
+            f"نسخه تحلیلگر: {e(str(finding.get('analyzer_version') or 'ثبت نشده'))}</p>"
             f"<p>{e(finding.get('description') or '')}</p>"
             + (f"<p><strong>Impact:</strong> {e(finding.get('impact'))}</p>" if finding.get("impact") else "")
             + (f"<p><strong>Remediation:</strong> {e(finding.get('remediation'))}</p>" if finding.get("remediation") else "")
@@ -326,3 +334,30 @@ def _partial_fingerprint(finding: dict) -> str:
 
 def report_filename(scan_id: str, fmt: str) -> str:
     return f"scan_{str(scan_id)[:8]}.{ 'sarif.json' if fmt == 'sarif' else fmt }"
+
+
+def build_report_relative_path(scan_id, report_id, extension: str) -> str:
+    if extension not in {"html", "csv", "json", "sarif.json"}:
+        raise ValueError("Invalid report format")
+    return f"{UUID(str(scan_id))}/{UUID(str(report_id))}.{extension}"
+
+
+def safe_report_path(root, stored_path) -> Path:
+    base = Path(root).resolve()
+    path = Path(stored_path)
+    if ".." in path.parts or not path.name:
+        raise ValueError("Invalid report path")
+    if not path.is_absolute():
+        if path.parts[0] == "reports":
+            path = Path(*path.parts[1:])
+        path = base / path
+    if not path.is_relative_to(base) or path == base:
+        raise ValueError("Report outside storage")
+    current = base
+    for part in path.relative_to(base).parts:
+        current /= part
+        if current.is_symlink() or getattr(current, "is_junction", lambda: False)():
+            raise ValueError("Linked report path")
+    if not path.resolve().is_relative_to(base):
+        raise ValueError("Report outside storage")
+    return path

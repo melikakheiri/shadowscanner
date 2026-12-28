@@ -30,7 +30,9 @@ except ImportError:
     fa_resp = types.ModuleType("fastapi.responses")
     class StreamingResponse:
         def __init__(self, content, media_type=None, headers=None):
-            self.body_gen, self.media_type, self.headers = content, media_type, headers
+            self.body_gen, self.media_type, self.headers = self, media_type, headers
+            self.content = content
+        def __aiter__(self): return self.content.__aiter__()
         async def collect(self):
             return "".join([c async for c in self.body_gen])
     class _SimpleResponse:
@@ -69,6 +71,7 @@ except ImportError:
         def like(self, pattern, escape=None):
             return _Expr(lambda r: _like(str(self(r) or ""), pattern, escape))
         def __eq__(self, other): return _Expr(lambda r: self(r) == other)
+        def __add__(self, value): return _Expr(lambda r: self(r) + value)
         def __ne__(self, other): return _Expr(lambda r: self(r) != other)
 
     class _Label(_Expr):
@@ -98,7 +101,12 @@ except ImportError:
         return re.fullmatch(p, value, flags=re.IGNORECASE | re.DOTALL) is not None
 
     def _coalesce(*args):
-        return _Expr(lambda r: next((a(r) for a in args if a(r) is not None), None))
+        def compute(row):
+            for arg in args:
+                value = arg(row) if callable(arg) else arg
+                if value is not None:
+                    return value
+        return _Expr(compute)
     def _lower(a):
         return _Expr(lambda r: str(a(r) or "").lower())
     class _CountExpr(_Expr):
@@ -129,6 +137,7 @@ except ImportError:
             self.conds, self.orders, self.source = [], [], None
             self.limit_n, self.offset_n, self.group_keys = None, None, None
 
+        def join(self, *a, **kw): return self  # fixtures are pre-joined
         def outerjoin(self, *a, **kw): return self
         def select_from(self, src): self.source = src; return self
         def where(self, *conds): self.conds.extend(conds); return self
@@ -197,19 +206,14 @@ except ImportError:
         sys.modules["models.schemas"], sys.modules["models.triage"] = msch, mtri
 
 # Attach SQLAlchemy-like column descriptors for real triage.py expressions.
-try:
-    from sqlalchemy import func as _real_func  # noqa: F401
-    _IS_SHIM = False
-except Exception:
-    _IS_SHIM = True
-
+_IS_SHIM = not hasattr(sys.modules["sqlalchemy"], "__version__")
 if _IS_SHIM:
     _sa = sys.modules["sqlalchemy"]
     # Build real _Column via the module's internal class
-    _Column = type(sys.modules["sqlalchemy"].func.coalesce(None, None))  # _Expr
+
     class _MappedCol(_Column):
         def __init__(self, name, fn=None):
-            super().__init__(fn or (lambda r, n=name: r.get(n)))
+            super().__init__(name, fn)
             self.name = name
     class _FindingStub:
         id = _MappedCol("finding_id")
@@ -224,6 +228,7 @@ if _IS_SHIM:
         risk_score = _MappedCol("risk_score")
         created_at = _MappedCol("created_at")
     class _TriageStub:
+        version = _MappedCol("version")
         finding_id = _MappedCol("finding_id")
         status = _MappedCol("status")
         validation = _MappedCol("validation")
@@ -236,6 +241,8 @@ if _IS_SHIM:
 class FakeResult:
     def __init__(self, rows): self._rows = rows
     def all(self): return self._rows
+    def first(self): return next(iter(self._rows), None)
+    def scalars(self): return FakeResult([r[0] for r in self._rows])
     def scalar_one(self):
         first = self._rows[0]
         if isinstance(first, dict): return list(first.values())[0]
@@ -248,6 +255,9 @@ class FakeResult:
 
 
 class FakeTriageSession:
+    async def stream(self, stmt):
+        return await self.execute(stmt)
+
     def __init__(self, rows):
         self._rows = rows
         self.added = []
@@ -326,6 +336,8 @@ if _IS_SHIM:
     fa.Header = lambda default=None, **kw: default
     sa.exc = SimpleNamespace(IntegrityError=type("IntegrityError", (Exception,), {}))
 
+    sys.modules["sqlalchemy.exc"] = sa.exc
+
     class _UpdateStmt:
         def __init__(self, table):
             self.table, self.where_conds, self.values_map = table, [], {}
@@ -398,11 +410,14 @@ class FakeTriageSession7:
             res = FakeResult([])
             res.rowcount = stmt.apply(self)
             return res
-        stmt._rows = list(self.triages.values())
-        return FakeResult(stmt.evaluate(self._rows))
+        rows = [vars(r) for r in self.triages.values()]
+        return FakeResult(stmt.evaluate(rows))
+
+    async def stream(self, stmt):
+        return await self.execute(stmt)
 
     async def get(self, model, ident):
-        if model.__name__ == "Finding":
+        if model.__name__ in ("Finding", "_FindingStub"):
             if ident in self.findings:
                 return SimpleNamespace(id=ident, created_at=datetime(2026, 1, 1, tzinfo=UTC))
             return None
@@ -482,14 +497,21 @@ class FakeLifecycleSession:
         self.rollbacks = 0
         self.deleted = False
 
-    async def execute(self, stmt):
-        is_job = any(getattr(c, "owner", "") == "ReportCleanupJob" for c in getattr(stmt, "columns", []))
-        stmt._rows = list(self.jobs.values() if is_job else self.reports.values())
-        return FakeResult(stmt.evaluate(stmt._rows))
+    async def execute(self, stmt, params=None):
+        if params:
+            job = self.jobs.get(params["id"])
+            matched = job is not None and job.locked_by == params["owner"]
+            if matched:
+                job.status = params["status"]
+            return SimpleNamespace(rowcount=int(matched))
+        is_job = any(c is _ReportCleanupJobStub.id for c in stmt.columns)
+        rows = [vars(r) for r in (self.jobs if is_job else self.reports).values()]
+        return FakeResult([tuple(r.values()) for r in stmt.evaluate(rows)])
 
     def add(self, obj):
         if hasattr(obj, "relative_path") and hasattr(obj, "status"):
-            self.jobs[getattr(obj, "id", len(self.jobs) + 1)] = obj
+            obj.id = uuid.uuid4()
+            self.jobs[obj.id] = obj
 
     async def delete(self, obj):
         self.deleted = True
@@ -504,6 +526,9 @@ class FakeLifecycleSession:
 
 
 def get_stage8_module(module_path: str, alias: str):
+    if module_path == "core/report_storage.py":
+        from core import report_storage
+        return report_storage
     import importlib.util
     from pathlib import Path
     path = Path(BACKEND_DIR) / module_path

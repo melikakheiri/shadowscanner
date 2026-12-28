@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
@@ -165,7 +166,7 @@ def test_dashboard_i18n() -> None:
     check("i18n: دیکشنری fa/en", "const I18N" in js and "'nav.overview': 'Overview'" in js and "data-i18n=\"nav.overview\"" in html)
     check("i18n: toggle-lang handler", "action === 'toggle-lang'" in js and 'id="lang-toggle"' in html)
     check("inbox: جستجو و مرتب‌سازی", "findings-search" in js and 'data-filter="sort"' in js and "filters.query" in js)
-    check("inbox: خروجی CSV", "action === 'export-findings'" in js and "exportFindingsCsv" in js and "\\ufeff" in js)
+    check("inbox: خروجی CSV", "action === 'export-findings'" in js and "exportFindingsCsv" in js and "/api/triage/export.csv" in js and "\\ufeff" in (Path(BACKEND_DIR) / "api/routes/triage.py").read_text(encoding="utf8"))
     check("shortcuts: / Esc t l", "event.key === '/'" in js and "event.key === 'Escape'" in js)
 
 

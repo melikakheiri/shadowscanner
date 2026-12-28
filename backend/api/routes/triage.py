@@ -223,7 +223,7 @@ def _apply_sort(stmt, sort_by: str = "created_at", sort_order: str = "desc", *, 
 
 
 def _row_to_dict(row) -> dict:
-    data = dict(row)
+    data = {k: redact_secrets(v) if isinstance(v, str) else v for k,v in dict(row).items()}
     return {
         "finding_id": str(data.get("finding_id")),
         "scan_id": str(data.get("scan_id")),
@@ -238,7 +238,8 @@ def _row_to_dict(row) -> dict:
         "status": data.get("status") or DEFAULT_STATUS,
         "validation": data.get("validation") or DEFAULT_VALIDATION,
         "note": data.get("note") or "",
-        "updated_at": (data.get("updated_at") or datetime.now(UTC)).isoformat(),
+        "created_at": data["created_at"].isoformat() if data.get("created_at") else None,
+        "updated_at": data["updated_at"].isoformat() if data.get("updated_at") else None,
     }
 
 
@@ -246,18 +247,19 @@ async def _counts(session: AsyncSession, stmt) -> dict:
     """SQL aggregate counts over ALL rows matching filters (independent of page)."""
     sub = stmt.subquery()
     total = (await session.execute(select(func.count()).select_from(sub))).scalar_one()
+    severity_key = func.lower(func.coalesce(sub.c.severity, "info"))
     by_severity_rows = (
         await session.execute(
-            select(func.lower(func.coalesce(sub.c.severity, "info")), func.count())
+            select(severity_key, func.count())
             .select_from(sub)
-            .group_by(1)
+            .group_by(severity_key)
         )
     ).all()
     by_status_rows = (
-        await session.execute(select(sub.c.status, func.count()).select_from(sub).group_by(1))
+        await session.execute(select(sub.c.status, func.count()).select_from(sub).group_by(sub.c.status))
     ).all()
     by_validation_rows = (
-        await session.execute(select(sub.c.validation, func.count()).select_from(sub).group_by(1))
+        await session.execute(select(sub.c.validation, func.count()).select_from(sub).group_by(sub.c.validation))
     ).all()
     by_severity = {str(k): int(v) for k, v in by_severity_rows}
     by_status = {str(k): int(v) for k, v in by_status_rows}
@@ -341,7 +343,7 @@ async def triage_stats(
     stmt = _base_statement(severity=severity, scan_id=scan_id)
     counts = await _counts(session, stmt)
     top_stmt = _apply_sort(
-        stmt, "severity", "desc",
+        stmt, "severity", "asc",
         secondary=Finding.risk_score.desc().nulls_last(),
     ).limit(5)
     top = [_row_to_dict(r) for r in (await session.execute(top_stmt)).mappings().all()]
@@ -354,7 +356,7 @@ async def triage_top(
     session: AsyncSession = Depends(get_session),
 ):
     stmt = _apply_sort(
-        _base_statement(), "severity", "desc",
+        _base_statement(), "severity", "asc",
         secondary=Finding.risk_score.desc().nulls_last(),
     ).limit(limit)
     return {"items": [_row_to_dict(r) for r in (await session.execute(stmt)).mappings().all()]}
@@ -390,8 +392,8 @@ async def export_triage_csv(
         writer = csv.writer(buf, quoting=csv.QUOTE_ALL)
         writer.writerow(CSV_COLUMNS)
         yield buf.getvalue()
-        result = await session.execute(
-            stmt.execution_options(stream_results=True, yield_per=CSV_BATCH_SIZE)
+        result = await session.stream(
+            stmt.execution_options(yield_per=CSV_BATCH_SIZE)
         )
         buf = io.StringIO()
         writer = csv.writer(buf, quoting=csv.QUOTE_ALL)
@@ -497,7 +499,7 @@ async def update_triage(
     if "validation" in fields and data.validation is not None:
         updates["validation"] = data.validation
     if "note" in fields and data.note is not None:
-        updates["note"] = data.note.strip()[:MAX_NOTE_LENGTH]
+        updates["note"] = redact_secrets(data.note.strip())[:MAX_NOTE_LENGTH]
 
     finding = await _require_finding(session, finding_id)
     now = datetime.now(UTC)
@@ -519,8 +521,9 @@ async def update_triage(
                 row = await session.get(FindingTriage, finding_id)
                 if row is None:
                     raise HTTPException(status_code=404, detail="Finding not found")
+                conflict = _conflict_response(row, finding)
                 await session.rollback()
-                raise _conflict_response(row, finding)
+                raise conflict
             await session.commit()
             return _triage_response(await session.get(FindingTriage, finding_id), finding)
 
@@ -539,8 +542,9 @@ async def update_triage(
             result = await session.execute(stmt)
             if result.rowcount == 0:
                 row = await session.get(FindingTriage, finding_id)
+                conflict = _conflict_response(row, finding)
                 await session.rollback()
-                raise _conflict_response(row, finding)
+                raise conflict
             await session.commit()
             return _triage_response(await session.get(FindingTriage, finding_id), finding)
 

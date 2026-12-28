@@ -35,7 +35,7 @@ class OrphanInspectionTests(unittest.IsolatedAsyncioTestCase):
 
     def test_temp_and_recent_files_not_orphans(self):
         self._write_old("s1/.report.tmp", age=0)
-        self.assertFalse(storage.is_temp_or_recent(self.root / "s1" / ".report.tmp"))
+        self.assertTrue(storage.is_temp_or_recent(self.root / "s1" / ".report.tmp"))
         self._write_old("s1/old.html", age=3600)
         self.assertFalse(storage.is_temp_or_recent(self.root / "s1" / "old.html"))
 
@@ -62,7 +62,11 @@ class OrphanInspectionTests(unittest.IsolatedAsyncioTestCase):
             "pending_cleanup_jobs": 0, "failed_cleanup_jobs": 0,
             "estimated_orphan_size_bytes": 1000, "dry_run": True,
         }
-        parsed = json.loads(json.dumps(payload))
+        self._write_old("old.html")
+        self._write_old("known.html")
+        actual = storage.inspect_reports(self.root, ["known.html"], {})
+        self.assertEqual(payload, actual)
+        parsed = json.loads(json.dumps(actual))
         self.assertEqual(set(parsed), set(payload))
         self.assertTrue(parsed["dry_run"])
 
