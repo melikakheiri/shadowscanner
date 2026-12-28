@@ -109,7 +109,7 @@ const I18N = {
 function currentLang() {
   try {
     const saved = localStorage.getItem(LANG_KEY);
-    return saved === 'fa' ? 'fa' : 'en';
+    return saved === 'en' ? 'en' : 'fa';
   } catch (_) {
     return 'en';
   }
@@ -429,139 +429,6 @@ async function setView(view) {
 }
 
 // ──────────────────────────────────────────────
-// 3D WIREFRAME TOPOGRAPHIC TERRAIN (HERO CANVAS)
-// ──────────────────────────────────────────────
-let terrainAnimId = null;
-
-function drawWireframeTerrain() {
-  const canvas = $('#terrain-canvas');
-  if (!canvas) return;
-  if (terrainAnimId) cancelAnimationFrame(terrainAnimId);
-
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const rect = canvas.getBoundingClientRect();
-  const W = Math.max(480, Math.floor(rect.width || 640));
-  const H = Math.max(240, Math.floor(rect.height || 268));
-  canvas.width = W * dpr;
-  canvas.height = H * dpr;
-
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.scale(dpr, dpr);
-
-  const peaks = [
-    { x: 0.68, z: 0.44, h: 1.05, r: 0.19, beacon: true },
-    { x: 0.42, z: 0.52, h: 0.62, r: 0.17, beacon: true },
-    { x: 0.86, z: 0.54, h: 0.54, r: 0.16, beacon: true },
-    { x: 0.20, z: 0.56, h: 0.36, r: 0.18, beacon: false },
-    { x: 0.56, z: 0.78, h: 0.42, r: 0.16, beacon: true },
-  ];
-
-  function elevation(nx, nz, phase) {
-    let e = 0;
-    for (let i = 0; i < peaks.length; i++) {
-      const p = peaks[i];
-      const dx = nx - p.x;
-      const dz = nz - p.z;
-      const d2 = (dx * dx + dz * dz) / (p.r * p.r);
-      e += p.h * Math.exp(-d2);
-    }
-    e += 0.045 * Math.sin(nx * 14 + phase) * Math.cos(nz * 10 - phase * 0.6);
-    return e;
-  }
-
-  function project(nx, nz, elev) {
-    const depth = 0.28 + nz * 0.72;
-    const px = W * (0.04 + nx * 0.96);
-    const baseY = H * (0.36 + nz * 0.66);
-    const py = baseY - elev * (H * 0.48) * depth;
-    return { x: px, y: py };
-  }
-
-  const cols = 46;
-  const rows = 26;
-  let phase = 0;
-  const hasRunning = state.scans.some((s) => s.status === 'running' || s.status === 'pending');
-
-  function frame() {
-    ctx.clearRect(0, 0, W, H);
-
-    const grid = [];
-    for (let r = 0; r <= rows; r++) {
-      const nz = r / rows;
-      const rowPts = [];
-      for (let c = 0; c <= cols; c++) {
-        const nx = c / cols;
-        const e = elevation(nx, nz, phase);
-        const pt = project(nx, nz, e);
-        rowPts.push({ x: pt.x, y: pt.y, e, nx, nz });
-      }
-      grid.push(rowPts);
-    }
-
-    // Painter's algorithm back-to-front so foreground hills cleanly occlude background lines
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const p00 = grid[r][c];
-        const p10 = grid[r][c + 1];
-        const p11 = grid[r + 1][c + 1];
-        const p01 = grid[r + 1][c];
-
-        const fadeLeft = Math.min(1, Math.max(0, (p00.nx - 0.02) / 0.25));
-        const elevBoost = Math.min(1, 0.22 + p00.e * 0.78);
-        const alpha = fadeLeft * elevBoost * 0.72;
-
-        ctx.beginPath();
-        ctx.moveTo(p00.x, p00.y);
-        ctx.lineTo(p10.x, p10.y);
-        ctx.lineTo(p11.x, p11.y);
-        ctx.lineTo(p01.x, p01.y);
-        ctx.closePath();
-
-        ctx.fillStyle = `rgba(5, 13, 8, ${0.92 * fadeLeft})`;
-        ctx.fill();
-
-        if (alpha > 0.03) {
-          ctx.strokeStyle = `rgba(62, 232, 122, ${alpha.toFixed(3)})`;
-          ctx.lineWidth = 0.9;
-          ctx.stroke();
-        }
-      }
-    }
-
-    // Glowing peak beacon pins
-    for (let i = 0; i < peaks.length; i++) {
-      const pk = peaks[i];
-      if (!pk.beacon) continue;
-      const e = elevation(pk.x, pk.z, phase);
-      const base = project(pk.x, pk.z, e);
-      const stemH = 20 + (i === 0 ? 8 : 0);
-
-      ctx.beginPath();
-      ctx.moveTo(base.x, base.y);
-      ctx.lineTo(base.x, base.y - stemH);
-      ctx.strokeStyle = 'rgba(74, 222, 128, 0.75)';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-
-      ctx.save();
-      ctx.shadowColor = '#4ade80';
-      ctx.shadowBlur = 10;
-      ctx.fillStyle = '#6ee7b7';
-      ctx.fillRect(base.x - 2.5, base.y - stemH - 5, 5, 5);
-      ctx.restore();
-    }
-
-    if (hasRunning) {
-      phase += 0.035;
-      terrainAnimId = requestAnimationFrame(frame);
-    }
-  }
-
-  frame();
-}
-
-// ──────────────────────────────────────────────
 // RENDER: SHELL
 // ──────────────────────────────────────────────
 function render() {
@@ -578,7 +445,6 @@ function render() {
 
   if (state.view === 'overview') {
     view.innerHTML = renderOverview();
-    requestAnimationFrame(drawWireframeTerrain);
   } else if (state.view === 'findings') view.innerHTML = renderFindings();
   else if (state.view === 'scans') view.innerHTML = renderScans();
   else if (state.view === 'source') view.innerHTML = renderSource();
@@ -628,9 +494,6 @@ function renderOverview() {
           </select>
           <button type="button" class="btn btn-neon" data-action="hero-start-scan">${esc(t('hero.start'))}</button>
         </div>
-      </div>
-      <div class="hero-visual">
-        <canvas id="terrain-canvas"></canvas>
       </div>
     </section>
 
@@ -1659,9 +1522,6 @@ $('#modal').addEventListener('click', (event) => {
 });
 
 window.addEventListener('hashchange', () => setView(currentViewFromHash()));
-window.addEventListener('resize', () => {
-  if (state.view === 'overview') requestAnimationFrame(drawWireframeTerrain);
-});
 
 // polling سبک برای اسکن‌های در حال اجرا
 setInterval(async () => {
