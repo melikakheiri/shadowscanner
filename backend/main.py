@@ -13,6 +13,7 @@ import models.fingerprint  # noqa: E402,F401
 from api.routes.assistant import router as assistant_router
 from api.routes.auth_configs import router as auth_configs_router
 from api.routes.engagements import router as engagements_router
+from api.routes.evidence_quality import router as evidence_quality_router
 from api.routes.findings import router as findings_router
 from api.routes.fingerprints import router as fingerprints_router
 from api.routes.reports import router as reports_router
@@ -107,6 +108,8 @@ app.include_router(auth_configs_router, prefix="/api/auth-configs", tags=["Auth 
 app.include_router(reports_router, prefix="/api/reports", tags=["Reports"])
 app.include_router(fingerprints_router, prefix="/api/fingerprints", tags=["Fingerprints"])
 app.include_router(engagements_router, prefix="/api/engagements", tags=["Engagements"])
+# ارزیابی کیفیت شواهد (پیشوند مسیر داخل خود روتر تعریف شده است)
+app.include_router(evidence_quality_router)
 app.include_router(ws_router, tags=["Live"])
 
 

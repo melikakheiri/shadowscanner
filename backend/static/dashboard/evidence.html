@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ShadowScanner — کیفیت شواهد</title>
+<!--
+  داشبورد کیفیت شواهد (مرحله ۸) — افزودنی، بدون تغییر در داشبورد اصلی.
+  تم مشکی/سبز نئونی، فارسی، راست‌چین، واکنش‌گرا برای موبایل، با انیمیشن سه‌بعدی.
+  همه آمار مستقیماً از بک‌اند خوانده می‌شود (هیچ عددی در سمت کلاینت ساخته نمی‌شود).
+-->
+<style>
+:root{
+  --void:#04070a; --panel:#0a1014; --neon:#39ff88; --line:rgba(57,255,136,.16);
+  --amber:#f5a524; --danger:#ff4d6d; --violet:#a855f7; --sky:#38bdf8; --ink:#d7f5e4;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--void); color:var(--ink); direction:rtl;
+  font-family:"Vazirmatn","Segoe UI",Tahoma,system-ui,sans-serif;
+  background-image:
+    radial-gradient(1100px 520px at 85% -10%,rgba(57,255,136,.14),transparent 60%),
+    linear-gradient(rgba(57,255,136,.045) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(57,255,136,.045) 1px,transparent 1px);
+  background-size:auto,44px 44px,44px 44px;
+}
+@font-face{font-family:"Vazirmatn";src:url("vazirmatn-arabic-wght-normal.woff2") format("woff2");font-display:swap}
+header{position:sticky;top:0;z-index:9;background:rgba(4,7,10,.86);backdrop-filter:blur(8px);
+  border-bottom:1px solid var(--line);padding:.7rem 1rem;display:flex;gap:1rem;align-items:center;flex-wrap:wrap}
+h1{font-size:1.05rem;margin:0;color:var(--neon);text-shadow:0 0 10px rgba(57,255,136,.5)}
+.sub{font-size:.68rem;opacity:.6;margin-top:.15rem}
+main{max-width:1460px;margin:0 auto;padding:1rem;display:grid;gap:1rem}
+.panel{background:linear-gradient(160deg,rgba(13,22,27,.92),rgba(6,11,14,.92));border:1px solid var(--line);
+  border-radius:14px;padding:1rem;position:relative;overflow:hidden}
+.panel h2{font-size:.86rem;margin:0 0 .7rem;color:var(--neon)}
+.grid{display:grid;gap:.7rem}
+.kpis{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
+.kpi .v{font-size:1.4rem;font-weight:800;color:var(--neon);text-shadow:0 0 10px rgba(57,255,136,.45)}
+.kpi .l{font-size:.68rem;opacity:.62}
+.kpi .h{font-size:.62rem;opacity:.42;margin-top:.2rem}
+.btn{border:1px solid rgba(57,255,136,.3);background:rgba(57,255,136,.07);color:#cdfbe2;border-radius:9px;
+  padding:.4rem .7rem;font-size:.76rem;cursor:pointer;font-family:inherit}
+.btn:hover{background:rgba(57,255,136,.16)}
+.btn.solid{background:linear-gradient(135deg,#39ff88,#12b76a);color:#03170d;font-weight:700;border-color:transparent}
+select,input{background:rgba(4,10,12,.9);border:1px solid rgba(57,255,136,.22);color:var(--ink);
+  border-radius:9px;padding:.38rem .6rem;font-size:.76rem;font-family:inherit}
+table{width:100%;border-collapse:collapse;font-size:.74rem}
+th,td{border-bottom:1px solid rgba(57,255,136,.08);padding:.42rem .4rem;text-align:right;vertical-align:top}
+th{color:rgba(57,255,136,.8);font-size:.66rem;white-space:nowrap}
+tr:hover td{background:rgba(57,255,136,.05)}
+.badge{display:inline-flex;align-items:center;gap:.28rem;border:1px solid currentColor;border-radius:999px;
+  padding:.08rem .5rem;font-size:.64rem;white-space:nowrap}
+.mono{font-family:Consolas,monospace;direction:ltr;text-align:left;font-size:.66rem;opacity:.72}
+.bars{display:flex;align-items:flex-end;gap:.4rem;height:150px}
+.bars>div{flex:1;display:flex;flex-direction:column;align-items:center;gap:.25rem;min-width:0}
+.bar{width:100%;max-width:40px;border-radius:5px 5px 0 0;transform-origin:bottom;animation:grow .7s cubic-bezier(.2,.8,.2,1) both}
+@keyframes grow{from{transform:scaleY(.02);opacity:.2}to{transform:scaleY(1);opacity:1}}
+.scene{perspective:800px;width:74px;height:74px;position:relative}
+.cube{position:absolute;inset:0;transform-style:preserve-3d;animation:spin 14s linear infinite}
+.face{position:absolute;inset:0;border:1px solid rgba(57,255,136,.5);background:rgba(57,255,136,.06);
+  display:grid;place-items:center;font-size:.55rem;letter-spacing:.14em;color:rgba(205,251,226,.85)}
+.f1{transform:translateZ(37px)}.f2{transform:rotateY(180deg) translateZ(37px)}
+.f3{transform:rotateY(90deg) translateZ(37px)}.f4{transform:rotateY(-90deg) translateZ(37px)}
+.f5{transform:rotateX(90deg) translateZ(37px)}.f6{transform:rotateX(-90deg) translateZ(37px)}
+@keyframes spin{from{transform:rotateX(-18deg) rotateY(0)}to{transform:rotateX(-18deg) rotateY(360deg)}}
+.scan{position:absolute;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,rgba(57,255,136,.7),transparent);animation:sc 3.4s ease-in-out infinite}
+@keyframes sc{0%{top:0;opacity:0}20%{opacity:1}80%{opacity:1}100%{top:100%;opacity:0}}
+.note{font-size:.68rem;opacity:.55;line-height:1.9}
+.row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
+pre{background:rgba(2,6,8,.9);border:1px solid var(--line);border-radius:9px;padding:.55rem;
+  overflow:auto;font-size:.66rem;direction:ltr;text-align:left;max-height:200px}
+details summary{cursor:pointer;font-size:.74rem;color:rgba(57,255,136,.85)}
+@media(max-width:720px){h1{font-size:.92rem}main{padding:.6rem}.panel{padding:.7rem}}
+</style>
+</head>
+<body>
+<header>
+  <div class="scene"><div class="cube">
+    <div class="face f1">EVIDENCE</div><div class="face f2">QUALITY</div>
+    <div class="face f3">SHADOW</div><div class="face f4">SCAN</div>
+    <div class="face f5">۱۰۰</div><div class="face f6">v1.0</div>
+  </div></div>
+  <div style="flex:1;min-width:200px">
+    <h1>ShadowScanner — ارزیابی کیفیت شواهد</h1>
+    <div class="sub">تحلیل آفلاین شواهد ذخیره‌شده · بدون ارسال درخواست به اهداف · <a href="index.html" style="color:var(--neon)">بازگشت به داشبورد اصلی</a></div>
+  </div>
+  <div class="row">
+    <button class="btn" id="assess">ارزیابی کیفیت شواهد</button>
+    <button class="btn" id="force">ارزیابی مجدد (force)</button>
+  </div>
+</header>
+
+<main>
+  <div class="panel"><div class="scan"></div><div id="msg" class="note">در حال بارگذاری…</div></div>
+
+  <section class="panel">
+    <h2>شاخص‌های کلیدی</h2>
+    <div class="grid kpis" id="kpis"></div>
+    <p class="note" id="note"></p>
+  </section>
+
+  <section class="panel">
+    <h2>نمودار کیفیت گزارش‌ها</h2>
+    <div class="bars" id="bars"></div>
+  </section>
+
+  <section class="panel">
+    <h2>خروجی CSV (۲۹ ستون · UTF-8 BOM · ضد تزریق فرمول · پوشاندن سکرت‌ها)</h2>
+    <div class="row" id="csv"></div>
+  </section>
+
+  <section class="panel">
+    <h2>یافته‌ها</h2>
+    <div class="row" style="margin-bottom:.6rem">
+      <select id="fQuality"></select>
+      <select id="fSeverity">
+        <option value="">همه شدت‌ها</option>
+        <option value="critical">بحرانی</option><option value="high">بالا</option>
+        <option value="medium">متوسط</option><option value="low">کم</option><option value="info">اطلاعاتی</option>
+      </select>
+      <select id="fValidation">
+        <option value="">همه وضعیت‌های بازبینی</option>
+        <option value="validated">تأییدشده توسط بازبین</option>
+        <option value="rejected">ردشده توسط بازبین</option>
+        <option value="uncertain">بدون تصمیم بازبین</option>
+      </select>
+      <select id="fReview">
+        <option value="">نیاز به بازبینی: همه</option>
+        <option value="true">فقط نیازمند بازبینی</option>
+        <option value="false">فقط بدون نیاز</option>
+      </select>
+      <input id="fSearch" placeholder="جستجو…" style="min-width:180px;flex:1" />
+    </div>
+    <div style="overflow-x:auto"><table id="tbl">
+      <thead><tr>
+        <th>عنوان</th><th>شدت</th><th>کیفیت شواهد</th><th>امتیاز</th><th>دلیل ارزیابی</th>
+        <th>تکرار</th><th>بازبینی</th><th>آخرین ارزیابی</th><th>منبع</th><th></th>
+      </tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <div class="row" style="margin-top:.6rem"><button class="btn" id="more">نمایش بیشتر</button><span class="note" id="count"></span></div>
+  </section>
+
+  <section class="panel">
+    <h2>جزئیات یافته</h2>
+    <div id="detail" class="note">یک یافته را از جدول انتخاب کنید.</div>
+  </section>
+
+  <section class="panel">
+    <h2>دستیار توضیح شواهد</h2>
+    <div class="row">
+      <input id="q" placeholder="پرسش خود را بنویسید…" style="flex:1;min-width:200px" />
+      <button class="btn solid" id="ask">پرسش</button>
+      <span class="badge" id="model" style="color:var(--sky)">model: —</span>
+      <span class="badge" id="engine" style="color:var(--neon)">engine: —</span>
+    </div>
+    <pre id="answer">هنوز پرسشی ارسال نشده.</pre>
+  </section>
+</main>
+
+<script src="evidence.js"></script>
+</body>
+</html>
